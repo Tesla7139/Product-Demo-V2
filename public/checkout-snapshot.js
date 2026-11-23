@@ -229,18 +229,19 @@
     }, 2000);
   }
 
-  // Shop Pay's Pay now: two seconds of spinner while the rest of the page
-  // greys out, then "Processing..." until the order goes through
+  // Shop Pay's Pay now: a moment of spinner while the rest of the page greys
+  // out, then "Processing..." until the order goes through
   function shopPayPay(btn) {
     if (paying) return;
     paying = true;
     btn.classList.add("cp-busy");
     btn.innerHTML = "<span class='cp-spin'></span>";
     document.body.classList.add("cp-sp-paying");
+    // about two seconds in all: long enough to say "this is when they spot the wrong address"
     window.setTimeout(function () {
       btn.innerHTML = "<span style='display:inline-flex;align-items:center;gap:8px'><span class='cp-spin' style='width:16px;height:16px'></span>Processing...</span>";
-    }, 2000);
-    window.setTimeout(function () { location.href = NEXT; }, 7000);
+    }, 700);
+    window.setTimeout(function () { location.href = NEXT; }, 2000);
   }
 
   /* ------------------------- PayPal and Google Pay ------------------------- */
@@ -1041,8 +1042,8 @@
         // puffs on top, and a trail of two small ones down towards the button
         "<i style='width:96px;height:96px;left:14%;top:-34px'></i><i style='width:120px;height:120px;left:38%;top:-46px'></i><i style='width:84px;height:84px;right:12%;top:-26px'></i>" +
         "<i data-trail style='width:22px;height:22px'></i><i data-trail style='width:12px;height:12px'></i>" +
-        "<b>Customers are so used to autopay</b>" +
-        "<p>Saved addresses make checkout fast. When the address is out of date, the order goes there anyway.</p>";
+        "<b>Customers forget to check the address</b>" +
+        "<p>Because express checkout has become a habit</p>";
       el.appendChild(copy);
       el.appendChild(cloud);
       document.body.appendChild(el);

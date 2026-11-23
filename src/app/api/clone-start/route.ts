@@ -40,7 +40,7 @@ const isBuyable = (p: ShopifyProduct) =>
   !!p.images?.length && !!p.variants?.some((v) => v.available !== false && Number(v.price) > 0);
 /** The product the preview opens checkout with, for the session cart. */
 type StartLine = { id: string; title: string; variant: string; price: number; qty: number; image: string | null };
-type Start = { host: string; path: string | null; line: StartLine | null };
+type Start = { host: string; path: string | null; line: StartLine | null; currency: string | null };
 
 // lookups by host, held as promises so a warm-up and the real request share one
 const starts = new Map<string, { at: number; data: Promise<Start> }>();
@@ -100,6 +100,22 @@ const catalog = (site: string) =>
     getUpstream(catalogUrl(site), { accept: "application/json", page: false })
   );
 
+// The currency the catalog's prices are in. A store prices its products.json in
+// the visitor's local currency (Shopify Markets): bluntcases.com answers in INR
+// from India and USD from the US, while its own "shop currency" says USD either
+// way. Its cart, asked the same way, names the one the prices are actually in.
+async function presentmentCurrency(site: string): Promise<string | null> {
+  const url = `https://${site}/cart.js`;
+  const up = await cachedUpstream(cacheKey("data", url), DATA_TTL, () => getUpstream(url, { accept: "application/json", page: false })).catch(() => null);
+  if (!up || up.status >= 400) return null;
+  try {
+    const c = (JSON.parse(up.body.toString("utf8")) as { currency?: string }).currency;
+    return c && /^[A-Z]{3}$/.test(c) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
 async function findStart(host: string): Promise<Start> {
   // The homepage (for an English site) and this host's catalog are fetched side by
   // side; the catalog is the right one unless the homepage points to another site.
@@ -115,13 +131,13 @@ async function findStart(host: string): Promise<Start> {
   if (home && home.status < 400 && /text\/html/i.test(home.contentType)) {
     site = new URL(englishAlternate(home.body.toString("utf8"), home.finalUrl) ?? home.finalUrl).hostname;
   }
-  const pick = await productPick(site);
+  const [pick, currency] = await Promise.all([productPick(site), presentmentCurrency(site)]);
 
   // Start capturing the store's real checkout now, without waiting: by the time
   // the preview asks for it, it's cached or on its way. The capture picks its
   // own product — the store's best-seller its checkout will deliver.
   void checkoutSnapshot(site, null);
-  return { host: site, path: pick?.path ?? null, line: pick?.line ?? null };
+  return { host: site, path: pick?.path ?? null, line: pick?.line ?? null, currency };
 }
 
 // GET ?host=…&warm=1 is the same lookup, fired by the URL field while it's being

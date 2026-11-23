@@ -89,14 +89,15 @@ type ShopifyProduct = {
   product_type?: string;
   vendor?: string;
   tags?: string[] | string;
-  body_html?: string;
+  body_html?: string | null;
   images?: { src: string; variant_ids?: number[] }[];
   options?: { name: string; values: string[] }[];
   variants?: { id: number; title: string; price: string; available?: boolean; option1?: string | null; option2?: string | null; option3?: string | null; featured_image?: { src: string } | null }[];
 };
 
-const stripHtml = (html = "") =>
-  html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+// (a product without a description has body_html: null, not "")
+const stripHtml = (html?: string | null) =>
+  (html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 function fromShopify(p: ShopifyProduct): CatalogProduct {
   const variants = (p.variants ?? []).map((v) => ({

@@ -87,14 +87,14 @@ export type Ranked<T> = { product: T; score: number; ratio: number; reasons: str
 export const OFFER_PCT = 20;
 
 const NEVER_OFFER =
-  /\b(gift ?cards?|e-?gift|gift certificates?|warrant(y|ies)|insurance|protection|route|shipping|subscriptions?|subscribe|subscribers?|memberships?|club|samples?|tester|free gift|donations?|deposit|custom order|pre-?order)\b/i;
+  /\b(gift ?cards?|e-?gift|gift certificates?|warrant(y|ies)|insurance|protection|route|shipping|subscriptions?|subscribe|subscribers?|memberships?|club|samples?|tester|trial( offer)?|special offer|free gift|donations?|deposit|custom order|pre-?order)\b/i;
 // products bought on top of something else
 const ADD_ON =
   /\b(refills?|replacements?|filters?|cartridges?|pods?|accessor(y|ies)|add-?ons?|cases?|covers?|pouch(es)?|bags?|straps?|bands?|chargers?|cables?|cleaners?|cleaning|care|wipes?|spray|polish|protectors?|liners?|inserts?|insoles?|laces?|socks?|tools?|brush(es)?|stands?|mounts?|holders?|tips?|heads?|blades?|batter(y|ies)|travel)\b/i;
 // things bought again and again: the same type is fine
 const CONSUMABLE =
   /\b(refills?|pods?|patches|capsules?|tablets?|gumm(y|ies)|tea|coffee|snacks?|bars?|serum|cream|lotion|shampoo|conditioner|soap|wash|supplements?|vitamins?|protein|candles?|filters?|wipes?|food|treats?)\b/i;
-const BUNDLE = /\b(bundles?|sets?|kits?|stacks?|packs?|duo|trio|combo|builder|collection|mystery|outlet)\b/i;
+const BUNDLE = /\b(bundles?|sets?|kits?|stacks?|packs?|duo|trio|combo|rituals?|protocols?|regimens?|builder|collection|mystery|outlet)\b/i;
 
 const STOP = new Set([
   "the", "and", "for", "with", "of", "in", "on", "a", "an", "to", "by", "your", "our", "new", "pack", "packs", "set", "kit",
@@ -113,7 +113,9 @@ const core = (title: string) => title.split(/\s+[-–—|]\s+|\s*\(/)[0];
 // what the product is: the last word of its name ("cruiser", "top", "filter")
 const COUNT = new Set(["single", "pair", "pairs", "multipack", "duo", "trio", "bundle", "variety", "mini", "max", "plus", "lite"]);
 const kind = (title: string) => words(core(title)).filter((w) => !COUNT.has(w)).pop()?.replace(/s$/, "") ?? "";
-const text = (p: UpsellProduct) => [p.title, p.type, ...(p.tags ?? [])].filter(Boolean).join(" ").replace(/[-_]/g, " ");
+// a bundle by its name or category ("The MAX Stack", "Gift Sets"); not its tags,
+// which stores fill with "collection", "pack", "outlet" for every product
+const isBundleName = (p: UpsellProduct) => BUNDLE.test([p.title, p.type].filter(Boolean).join(" ").replace(/[-_]/g, " "));
 
 // "Womens>Apparel>LS Tops>crew_neck" and "…>turtleneck" are one category: compare
 // a store's category paths three levels deep
@@ -121,7 +123,8 @@ const category = (type = "") => norm(type.split(/\s*>\s*/).slice(0, 3).join(" ")
 
 const brandWords = (catalog: UpsellProduct[]) => new Set(catalog.map((p) => norm(p.vendor)).filter(Boolean).flatMap((v) => v.split(" ")));
 
-const usable = (p: UpsellProduct) => p.hasImage && p.price > 0 && p.available !== false && !NEVER_OFFER.test(text(p));
+// (by name and category: stores tag everyday products "shipping", "club", "subscribe")
+const usable = (p: UpsellProduct) => p.hasImage && p.price > 0 && p.available !== false && !NEVER_OFFER.test([p.title, p.type].filter(Boolean).join(" "));
 
 /* ─── what each product holds ─────────────────────────────────────────── */
 
@@ -183,7 +186,7 @@ function contentsOf(catalog: readonly UpsellProduct[]): Contents {
   const bundles = new Set<UpsellProduct>();
   catalog.forEach((p, i) => {
     const d = p.details ?? "";
-    if (BUNDLE.test(text(p)) || MANY.test(d)) { bundles.add(p); return; }
+    if (isBundleName(p) || MANY.test(d)) { bundles.add(p); return; }
     // other products: not its own name again ("Metabolic Max (Special Offer)" in
     // Metabolic MAX's description) nor a part of it ("max")
     const own = ` ${names[i] || nameOf(p)} `;
@@ -218,9 +221,10 @@ function priceFit(ratio: number) {
 
 /**
  * Every product that could follow this cart, best first, each with its score
- * and why. `relaxed` lets prices up to the cart's own value in.
+ * and why. `relaxed` lets prices up to the cart's own value in; "any" lets in
+ * every price (a list to browse, not a one-tap offer).
  */
-export function rankUpsells<T extends UpsellProduct>(cart: CartLine[], catalog: T[], relaxed = false): Ranked<T>[] {
+export function rankUpsells<T extends UpsellProduct>(cart: CartLine[], catalog: T[], relaxed: boolean | "any" = false): Ranked<T>[] {
   const value = cart.reduce((s, l) => s + l.price * l.qty, 0);
   if (!value) return [];
   const inCart = new Set(cart.map((l) => norm(l.title)));
@@ -246,7 +250,7 @@ export function rankUpsells<T extends UpsellProduct>(cart: CartLine[], catalog: 
       .filter(Boolean)
   );
   const cartTags = new Set(bought.flatMap((p) => (p.tags ?? []).map(norm)).filter(rare));
-  const cap = relaxed ? 1 : 0.6;
+  const cap = relaxed === "any" ? Infinity : relaxed ? 1 : 0.6;
   // every product the cart already holds, bundles opened up
   const { parts } = contentsOf(catalog);
   const held = new Set<UpsellProduct>(bought.flatMap((p) => [...(parts.get(p) ?? [p])]));
@@ -332,10 +336,14 @@ export function pickAddOns<T extends UpsellProduct>(cart: CartLine[], catalog: T
   // easy add-ons first (the one-tap price bands), then the wider band to fill the box
   const strict = rankUpsells(cart, catalog);
   const ids = new Set(strict.map((r) => r.product));
-  const ranked = [...strict, ...rankUpsells(cart, catalog, true).filter((r) => !ids.has(r.product))];
+  const relaxed = rankUpsells(cart, catalog, true).filter((r) => !ids.has(r.product));
+  relaxed.forEach((r) => ids.add(r.product));
+  // and when the cart is cheaper than most of the store, the rest at any price, cheapest first
+  const anyPrice = rankUpsells(cart, catalog, "any").filter((r) => !ids.has(r.product)).sort((a, b) => a.product.price - b.product.price);
+  const ranked = [...strict, ...relaxed, ...anyPrice];
   for (const r of ranked) {
     const p = r.product;
-    if (bundles.has(p) || BUNDLE.test(text(p))) continue;
+    if (bundles.has(p) || isBundleName(p)) continue;
     if (opts.fullPrice != null && Math.abs(p.price - opts.fullPrice) > 0.005) continue;
     const fam = family(p.title, brand);
     if (seen.has(fam)) continue;
@@ -363,11 +371,13 @@ export function rankHeroes<T extends UpsellProduct>(catalog: T[], popular: strin
   const buyable = catalog.filter(usable);
   if (!buyable.length) return [];
   const { bundles } = contentsOf(catalog);
-  const simple = buyable.filter((p) => !BUNDLE.test(text(p)) && !bundles.has(p));
+  const simple = buyable.filter((p) => !isBundleName(p) && !bundles.has(p));
   const pool = simple.length ? simple : buyable;
   const prices = pool.map((p) => p.price).sort((a, b) => a - b);
   const at = (q: number) => prices[Math.min(prices.length - 1, Math.floor(q * prices.length))];
-  const [lo, hi] = [at(0.35), at(0.85)];
+  // the upper part of the catalog's prices: a pricier cart leaves more of the
+  // store cheap enough to offer after it
+  const [lo, hi] = [at(0.6), at(0.97)];
   // a best-seller's place counts most at the top of the list
   const place = new Map<string, number>();
   popular.forEach((h, i) => { if (!place.has(h)) place.set(h, i); });
@@ -377,8 +387,10 @@ export function rankHeroes<T extends UpsellProduct>(catalog: T[], popular: strin
     const sells = i == null ? 0 : Math.max(0, 1 - i / top);
     const stock = p.stock ?? 1;
     const mid = p.price >= lo && p.price <= hi ? 1 : 0;
-    const roomy = rankUpsells([{ title: p.title, price: p.price, qty: 1 }], catalog).length >= 2 ? 1 : 0;
-    return 3 * sells + 1.5 * stock - (stock < 0.5 ? 2 : 0) + 2 * mid + 1.5 * roomy;
+    // room for a full shelf of upsells after it (six or more), or at least the two offers
+    const room = rankUpsells([{ title: p.title, price: p.price, qty: 1 }], catalog, true).length;
+    const roomy = room >= 6 ? 1 : room >= 2 ? 0.4 : 0;
+    return 3 * sells + 1.5 * stock - (stock < 0.5 ? 2 : 0) + 2 * mid + 2.5 * roomy;
   };
   const scored = pool.map((p, i) => ({ p, i, s: score(p) }));
   return scored.sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.p);

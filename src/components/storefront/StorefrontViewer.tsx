@@ -33,7 +33,7 @@ function pathOf(url: string): string {
 const START_LOOKUP_MS = 8000;
 
 type StartLine = { id: string; title: string; variant: string; price: number; qty: number; image: string | null };
-type Start = { host: string; path: string | null; line: StartLine | null };
+type Start = { host: string; path: string | null; line: StartLine | null; currency?: string | null };
 
 /**
  * The store site and product the preview's checkout opens with (on the store's
@@ -101,13 +101,13 @@ export function StorefrontViewer({ url, onClose }: { url: string | null; onClose
     setSrc(null);
     /* eslint-enable react-hooks/set-state-in-effect */
     let cancelled = false;
-    const pasted: Start = { host, path: startPath || null, line: null };
+    const pasted: Start = { host, path: startPath || null, line: null, currency: null };
     (/^\/products\//.test(startPath) ? Promise.resolve(pasted) : startPage(host)).then((start) => {
       if (cancelled) return;
       // the session the order flow reads; the captured checkout refines it (price, currency, name)
       try {
         if (start.line) sessionStorage.setItem("cp-cart", JSON.stringify({ items: [start.line] }));
-        sessionStorage.setItem("cp-brand", JSON.stringify({ host: start.host, home: `${window.location.origin}/clone/${start.host}` }));
+        sessionStorage.setItem("cp-brand", JSON.stringify({ host: start.host, home: `${window.location.origin}/clone/${start.host}`, ...(start.currency ? { currency: start.currency } : {}) }));
       } catch {
         /* storage blocked */
       }

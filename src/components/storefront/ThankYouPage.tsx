@@ -23,7 +23,7 @@ const SUGGEST_OFF = 25;
 const rise = (i: number): React.CSSProperties => ({ animationDelay: `${300 + i * 110}ms` });
 
 export function ThankYouPage({
-  brand, initialLines, catalog, orderNo, accent, currency, shipping, editing = true, upsells = true,
+  brand, initialLines, catalog, orderNo, accent, currency, shipping, editing = true,
 }: {
   brand: Brand;
   /** what was paid for: the cart plus any accepted post-purchase offers */
@@ -35,7 +35,7 @@ export function ThankYouPage({
   shipping: number;
   /** the order-editing window (the demo's "Order editing" option) */
   editing?: boolean;
-  /** "You may also like" (the demo's "Upsells" option) */
+  /** the demo's "Upsells" option; the page's own upsells are discounted either way */
   upsells?: boolean;
 }) {
   const fmt = (n: number) => money(n, currency);
@@ -67,10 +67,24 @@ export function ThankYouPage({
   const total = cancelled ? 0 : subtotal + shipping;
   const balance = cancelled ? 0 : Math.max(0, Math.round((total - paid) * 100) / 100);
 
-  const suggestions = useMemo(() => {
-    // what goes with the order, by the upsell engine's rules (src/lib/upsell/engine.ts)
-    // (rows ticked from the list stay in it, so they can be unticked)
-    return rankUpsells(lines.filter((l) => !l.id.startsWith("pick-")), catalog, true).slice(0, 8).map((r) => r.product);
+  // Two shelves, never the same product on both: "You may also like" (the
+  // upsell engine's best fits, at a discount) and "Add More Items" (the next
+  // ones, at full price). Both by the engine's rules (src/lib/upsell/engine.ts):
+  // nothing the order already holds, bundles opened up.
+  const { suggestions, addMore } = useMemo(() => {
+    // (rows ticked from "You may also like" stay on it, so they can be unticked)
+    const held = lines.filter((l) => !l.id.startsWith("pick-"));
+    const fits = rankUpsells(held, catalog, true).map((r) => r.product);
+    // a small order (few products cost less than it) goes on at any price, cheapest first
+    const more = rankUpsells(held, catalog, "any").map((r) => r.product).filter((p) => !fits.includes(p)).sort((a, b) => a.price - b.price);
+    const ranked = [...fits, ...more];
+    // and past the engine's picks, whatever else the store sells that isn't in the order
+    const inOrder = new Set(held.map((l) => l.title.trim().toLowerCase()));
+    for (const p of catalog) {
+      if (ranked.length >= 16) break;
+      if (!ranked.includes(p) && !inOrder.has(p.title.trim().toLowerCase()) && p.price > 0) ranked.push(p);
+    }
+    return { suggestions: ranked.slice(0, 8), addMore: ranked.slice(8, 16) };
   }, [catalog, lines]);
 
   const toggle = (s: Section) => {
@@ -259,7 +273,7 @@ export function ThankYouPage({
 
             <Accordion icon={Plus} label="Add More Items" open={open === "add"} onToggle={() => toggle("add")}>
               <div className="-mx-1 flex snap-x gap-4 overflow-x-auto px-1 pb-2">
-                {suggestions.map((p) => (
+                {addMore.map((p) => (
                   <AddCard key={p.id} product={p} accent={accent} fmt={fmt} onAdd={(qty) => addProduct(p, { qty })} />
                 ))}
               </div>
@@ -275,18 +289,18 @@ export function ThankYouPage({
         </div>
       )}
 
-      {/* thank-you page upsells: at full price with order editing alone, 25% off in the upsell demos */}
+      {/* thank-you page upsells: always at a discount (Add More Items, above, has other products at full price) */}
       {!cancelled && suggestions.length > 0 && (
         <SuggestSection
           products={suggestions}
           accent={accent}
           fmt={fmt}
-          off={upsells ? SUGGEST_OFF : 0}
+          off={SUGGEST_OFF}
           className={editing ? "mt-6" : "mt-8"}
           style={rise(2)}
           ticked={new Set(lines.filter((l) => l.id.startsWith("pick-")).map((l) => l.id.slice(5)))}
-          onBuy={(p, variant, qty) => addProduct(p, { off: upsells ? SUGGEST_OFF : 0, variant, qty })}
-          onTick={(p, on) => tickProduct(p, on, upsells ? SUGGEST_OFF : 0)}
+          onBuy={(p, variant, qty) => addProduct(p, { off: SUGGEST_OFF, variant, qty })}
+          onTick={(p, on) => tickProduct(p, on, SUGGEST_OFF)}
         />
       )}
 
