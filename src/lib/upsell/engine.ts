@@ -87,7 +87,7 @@ export type Ranked<T> = { product: T; score: number; ratio: number; reasons: str
 export const OFFER_PCT = 20;
 
 const NEVER_OFFER =
-  /\b(gift ?cards?|e-?gift|gift certificates?|warrant(y|ies)|insurance|protection|route|shipping|subscriptions?|subscribe|subscribers?|memberships?|club|samples?|tester|trial( offer)?|special offer|free gift|donations?|deposit|custom order|pre-?order)\b/i;
+  /\b(gift ?cards?|e-?gift|gift certificates?|warrant(y|ies)|insurance|protection|route|shipping|subscriptions?|subscribe|subscribers?|memberships?|club|samples?|tester|trial( offer)?|special offer|free gift|choose your|select your|pick your|if needed|donations?|deposit|custom order|pre-?order)\b/i;
 // products bought on top of something else
 const ADD_ON =
   /\b(refills?|replacements?|filters?|cartridges?|pods?|accessor(y|ies)|add-?ons?|cases?|covers?|pouch(es)?|bags?|straps?|bands?|chargers?|cables?|cleaners?|cleaning|care|wipes?|spray|polish|protectors?|liners?|inserts?|insoles?|laces?|socks?|tools?|brush(es)?|stands?|mounts?|holders?|tips?|heads?|blades?|batter(y|ies)|travel)\b/i;

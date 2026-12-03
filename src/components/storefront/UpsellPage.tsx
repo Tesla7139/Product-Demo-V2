@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Clock3 } from "lucide-react";
 import { DemoImg } from "@/components/sections/demo/DemoImg";
 import { AnimatedCheck, money, type Brand, type CatalogProduct, type Line } from "./shared";
 
@@ -20,91 +20,6 @@ const FIRST_LOAD_MS = 1600; // the first offer page's spinner
 
 type OfferPage = { kind: "first" | "last"; featured: CatalogProduct | null; grid: CatalogProduct[] };
 
-/** A tint of a colour, mixed into white. */
-const tint = (color: string, pct: number) => `color-mix(in srgb, ${color} ${pct}%, white)`;
-
-/** Whether a colour (hex, rgb() or hsl()) has enough colour in it to tint a page with. */
-function isVivid(color: string) {
-  const hsl = color.match(/hsla?\(\s*[\d.]+(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/i);
-  if (hsl) return Number(hsl[1]) >= 25 && Number(hsl[2]) > 15 && Number(hsl[2]) < 92;
-  let hex = color.trim().replace(/^#/, "");
-  if (/^[0-9a-f]{3}$/i.test(hex)) hex = hex.replace(/./g, (c) => c + c);
-  const rgb = color.match(/(\d+)[\s,]+(\d+)[\s,]+(\d+)/)?.slice(1).map(Number)
-    ?? (/^[0-9a-f]{6}/i.test(hex) ? [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) : null);
-  if (!rgb) return false;
-  const max = Math.max(...rgb), min = Math.min(...rgb);
-  const l = (max + min) / 510;
-  const sat = max === min ? 0 : (max - min) / (255 - Math.abs(max + min - 255));
-  return sat >= 0.25 && l > 0.15 && l < 0.92;
-}
-
-/**
- * The brand's colour, read off its logo: the most common vivid colour in it
- * (Kind Patches' coral, Allbirds' blue). Store CDNs serve images with open
- * CORS, so the logo can be sampled on a canvas. A black-and-white logo, or one
- * that can't be read, leaves the fallback.
- */
-function useBrandColor(logo: string | null, fallback: string) {
-  const [color, setColor] = useState<string | null>(null);
-  useEffect(() => {
-    if (!logo) return;
-    let live = true;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      try {
-        const w = 72;
-        const h = Math.max(1, Math.round((img.naturalHeight / img.naturalWidth) * w)) || w;
-        const c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
-        const g = c.getContext("2d", { willReadFrequently: true });
-        if (!g) return;
-        g.drawImage(img, 0, 0, w, h);
-        const px = g.getImageData(0, 0, w, h).data;
-        const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
-        let seen = 0;
-        for (let i = 0; i < px.length; i += 4) {
-          if (px[i + 3] < 200) continue;
-          seen++;
-          const r = px[i], gg = px[i + 1], b = px[i + 2];
-          const max = Math.max(r, gg, b), min = Math.min(r, gg, b);
-          const l = (max + min) / 510;
-          const sat = max === min ? 0 : (max - min) / (255 - Math.abs(max + min - 255));
-          if (sat < 0.3 || l < 0.18 || l > 0.9) continue; // greys, near-black, near-white
-          const key = ((r >> 4) << 8) | ((gg >> 4) << 4) | (b >> 4);
-          const e = buckets.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
-          e.n++; e.r += r; e.g += gg; e.b += b;
-          buckets.set(key, e);
-        }
-        let best: { n: number; r: number; g: number; b: number } | null = null;
-        for (const e of buckets.values()) if (!best || e.n > best.n) best = e;
-        // a speck of colour in a dark logo isn't the brand's colour
-        if (live && best && best.n >= Math.max(12, seen * 0.015)) {
-          setColor(`rgb(${Math.round(best.r / best.n)}, ${Math.round(best.g / best.n)}, ${Math.round(best.b / best.n)})`);
-        }
-      } catch {
-        /* the logo's host doesn't allow reading it */
-      }
-    };
-    img.src = logo;
-    return () => { live = false; };
-  }, [logo]);
-  return color ?? fallback;
-}
-
-/** A Shopify CDN image at the width it's shown at, so full-size originals don't paint in slowly. */
-function sized(url: string | null, width: number) {
-  if (!url || !/cdn\.shopify\.com|\/cdn\/shop\//.test(url)) return url;
-  try {
-    const u = new URL(url, window.location.href);
-    u.searchParams.set("width", String(width));
-    return u.toString();
-  } catch {
-    return url;
-  }
-}
-
 // offers come picked and ordered by the upsell engine (src/lib/upsell/engine.ts):
 // the one-time offer, then the last offer (a downsell)
 function buildPages(offers: CatalogProduct[]): OfferPage[] {
@@ -117,7 +32,7 @@ function buildPages(offers: CatalogProduct[]): OfferPage[] {
 }
 
 export function UpsellPage({
-  brand, offers, orderNo, accent, currency, onDone,
+  offers, orderNo, accent, currency, onDone,
 }: {
   brand: Brand;
   offers: CatalogProduct[];
@@ -159,17 +74,9 @@ export function UpsellPage({
 
   const page = pages[idx];
   const link = "var(--co-accent)";
-  // the brand's colour (off its logo) for the background and ribbons; a grey one only whispers
-  const glow = useBrandColor(brand.checkout?.logo?.url || brand.logo || null, brand.accent || accent);
-  const theme: Theme = { glow, vivid: isVivid(glow) };
 
   return (
-    <div className="relative isolate min-h-screen overflow-hidden" style={{ background: "var(--co-main-bg)" }}>
-      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute -left-40 -top-40 size-[620px] rounded-full blur-[110px]" style={{ background: glow, opacity: theme.vivid ? 0.28 : 0.07 }} />
-        <div className="absolute -right-44 top-[35%] size-[540px] rounded-full blur-[110px]" style={{ background: glow, opacity: theme.vivid ? 0.18 : 0.05 }} />
-        <div className="absolute inset-0" style={{ backgroundImage: `radial-gradient(${tint(glow, theme.vivid ? 40 : 18)} 1px, transparent 1px)`, backgroundSize: "22px 22px", opacity: 0.35, maskImage: "linear-gradient(to bottom, black, transparent 70%)", WebkitMaskImage: "linear-gradient(to bottom, black, transparent 70%)" }} />
-      </div>
+    <div className="min-h-screen" style={{ background: "var(--co-main-bg)" }}>
       <div className="border-b border-black/10">
         <div className="mx-auto flex max-w-[980px] items-start gap-3 px-5 py-5 lg:px-0">
           <span className="mt-0.5"><AnimatedCheck color={accent} size={26} /></span>
@@ -189,20 +96,17 @@ export function UpsellPage({
             {arrived ? <Spinner size={34} /> : <span className="h-[34px]" />}
           </div>
         ) : (
-          <OfferPageView key={idx} page={page} theme={theme} currency={currency} onAccept={(l) => next(l)} onDecline={() => next()} />
+          <OfferPageView key={idx} page={page} currency={currency} onAccept={(l) => next(l)} onDecline={() => next()} />
         )}
       </div>
     </div>
   );
 }
 
-type Theme = { glow: string; vivid: boolean };
-
 function OfferPageView({
-  page, theme, currency, onAccept, onDecline,
+  page, currency, onAccept, onDecline,
 }: {
   page: OfferPage;
-  theme: Theme;
   currency: string;
   onAccept: (line: Line) => void;
   onDecline: () => void;
@@ -224,28 +128,23 @@ function OfferPageView({
 
   return (
     <div className="cp-fade">
-      <div className="pb-2 text-center">
-        {/* a ribbon banner across the top, notched at both ends, in the store's button colour */}
-        <div className="relative mx-auto inline-flex items-center">
-          <span aria-hidden className="absolute -left-4 top-1.5 h-full w-8 [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,35%_50%)] brightness-75" style={{ background: "var(--co-button)" }} />
-          <span aria-hidden className="absolute -right-4 top-1.5 h-full w-8 [clip-path:polygon(0_0,100%_0,65%_50%,100%_100%,0_100%)] brightness-75" style={{ background: "var(--co-button)" }} />
-          <span className="cp-bold relative px-8 py-2.5 text-[17px] uppercase tracking-[0.06em] shadow-[0_8px_20px_-10px_rgba(0,0,0,0.45)]" style={{ background: "var(--co-button)", color: "var(--co-button-text)" }}>
-            {page.kind === "first" ? "One-time offer!" : "Last offer:"}
-          </span>
-        </div>
-        <div className="mt-5 text-[19px]">
-          {page.kind === "first" ? <>Get this recommended item now at <b className="cp-bold">&nbsp;{PCT}% OFF!</b></> : <>Get this item at <b className="cp-bold">{PCT}% OFF!</b></>}
-        </div>
+      {/* Shopify's post-purchase page is built from its own pieces (heading, text,
+          banner, image, select, buttons) in the checkout's colours: nothing else */}
+      <div className="text-center">
+        <div className="text-[13px] font-medium uppercase tracking-[0.12em] text-neutral-500">{page.kind === "first" ? "One-time offer" : "Last offer"}</div>
+        <h1 className="cp-heading mt-2 text-[26px] leading-tight">
+          {page.kind === "first" ? <>Add this to your order at {PCT}% off</> : <>Still yours at {PCT}% off</>}
+        </h1>
+        <p className="mt-2 text-[15px] text-neutral-600">Ships with your order. No need to enter your details again.</p>
       </div>
 
-      <div
-        className="mx-auto mt-6 flex max-w-[560px] items-center justify-center gap-2 rounded-full border py-3 text-center text-[16px] backdrop-blur"
-        style={{ background: tint(theme.glow, theme.vivid ? 14 : 6), borderColor: tint(theme.glow, theme.vivid ? 35 : 14) }}
-      >
-        Offer expires in: <span className="cp-bold tabular-nums text-[#d0021b]">{timer}</span>
+      <div className="mx-auto mt-6 flex max-w-[420px] items-center justify-center gap-2 rounded-[var(--co-r-ctl)] border border-[#dedede] bg-white py-2.5 text-[14px]">
+        <Clock3 className="size-4 text-neutral-500" strokeWidth={2} />
+        <span className="text-neutral-600">Offer expires in</span>
+        <span className="cp-bold w-[44px] tabular-nums text-[#d0021b]">{timer}</span>
       </div>
 
-      {page.featured && <Featured product={page.featured} theme={theme} onDecline={onDecline} {...cardProps} />}
+      {page.featured && <Featured product={page.featured} onDecline={onDecline} {...cardProps} />}
 
       {page.grid.length > 0 && (
         <div className={`mt-8 grid gap-4 ${page.kind === "first" ? "grid-cols-2 md:grid-cols-4" : "grid-cols-2"}`}>
@@ -268,6 +167,10 @@ function usePick(product: CatalogProduct) {
   const [picked, setPicked] = useState<string[]>(() => product.variants[0]?.options ?? []);
   const [qty, setQty] = useState(1);
   const variant = product.variants.find((v) => v.options.every((o, i) => o === picked[i])) ?? product.variants[0];
+  const pickVariant = (id: string) => {
+    const v = product.variants.find((x) => x.id === id);
+    if (v) setPicked(v.options);
+  };
   const full = variant?.price ?? product.price;
   const deal = Math.round(full * (100 - PCT)) / 100;
   const line: Line = {
@@ -279,12 +182,12 @@ function usePick(product: CatalogProduct) {
     qty,
     image: variant?.image ?? product.images[0] ?? null,
   };
-  return { picked, setPicked, qty, setQty, variant, full, deal, line };
+  return { picked, setPicked, pickVariant, qty, setQty, variant, full, deal, line };
 }
 
 function Featured({
-  product, theme, currency, paying, onPay, onDecline,
-}: { product: CatalogProduct; theme: Theme; currency: string; paying: string | null; onPay: (key: string, line: Line) => void; onDecline: () => void }) {
+  product, currency, paying, onPay, onDecline,
+}: { product: CatalogProduct; currency: string; paying: string | null; onPay: (key: string, line: Line) => void; onDecline: () => void }) {
   const pick = usePick(product);
   const fmt = (n: number) => money(n, currency);
   const images = [...new Set([pick.variant?.image, ...product.images].filter((s): s is string => !!s))].slice(0, 6);
@@ -293,20 +196,13 @@ function Featured({
   const key = `f-${product.id}`;
 
   return (
-    <div className="mt-8 grid gap-8 rounded-3xl bg-white p-5 shadow-[0_1px_3px_rgba(16,24,40,0.06),0_28px_60px_-30px_rgba(16,24,40,0.3)] ring-1 ring-black/[0.05] sm:p-8 md:grid-cols-2">
+    <div className="mt-10 grid gap-10 border-t border-black/10 pt-10 md:grid-cols-[1fr_1fr]">
       <div>
-        <div className="relative mx-auto aspect-square max-w-[380px] overflow-hidden rounded-2xl" style={{ background: tint(theme.glow, theme.vivid ? 10 : 5) }}>
-          <DemoImg key={current ?? "none"} src={sized(current, 900)} alt={product.title} className="cp-fade size-full object-cover" />
-          {/* a corner ribbon across the photo */}
-          <span
-            className="cp-bold absolute -left-[46px] top-[26px] w-[180px] -rotate-45 py-1.5 text-center text-[13px] uppercase tracking-[0.08em] shadow-[0_4px_10px_rgba(0,0,0,0.25)]"
-            style={{ background: "var(--co-button)", color: "var(--co-button-text)" }}
-          >
-            {PCT}% off
-          </span>
+        <div className="mx-auto aspect-square max-w-[400px] overflow-hidden rounded-[var(--co-r-ctl)] border border-black/10 bg-white">
+          <DemoImg key={current ?? "none"} src={sized(current, 900)} alt={product.title} className="cp-fade size-full object-contain" />
         </div>
         {images.length > 1 && (
-          <div className="mx-auto mt-4 flex max-w-[340px] items-center gap-2">
+          <div className="mx-auto mt-4 flex max-w-[400px] items-center gap-2">
             <button aria-label="Previous image" onClick={() => setShown((shown - 1 + images.length) % images.length)} className="text-neutral-500">
               <ChevronLeft className="size-4" />
             </button>
@@ -328,9 +224,13 @@ function Featured({
       </div>
 
       <div className="text-[15px]">
-        <h2 className="text-[17px]">{product.title}</h2>
-        <Price full={pick.full} deal={pick.deal} fmt={fmt} />
-        <Options product={product} pick={pick} />
+        <h2 className="cp-heading text-[22px] leading-snug">{product.title}</h2>
+        <div className="mt-2 flex items-baseline gap-2.5 tabular-nums">
+          <span className="cp-bold text-[20px]">{fmt(pick.deal)}</span>
+          <s className="text-[15px] text-neutral-500">{fmt(pick.full)}</s>
+          <span className="text-[13px] font-medium text-[#1f8a4c]">Save {PCT}%</span>
+        </div>
+        <VariantSelect product={product} pick={pick} />
         <QtyField pick={pick} />
         <div className="mt-4 space-y-1.5">
           <Row label="Subtotal" value={fmt(pick.full * pick.qty)} />
@@ -380,6 +280,42 @@ function Price({ full, deal, fmt, small }: { full: number; deal: number; fmt: (n
       <span className="text-neutral-700">{fmt(deal)}</span>
     </div>
   );
+}
+
+/**
+ * One menu for the product's variant, as Shopify's post-purchase Select shows it.
+ * A product sold in one version shows that version, fixed.
+ */
+function VariantSelect({ product, pick }: { product: CatalogProduct; pick: Pick }) {
+  const only = product.variants.length <= 1;
+  const name = (t: string) => (t === "Default Title" ? "Standard" : t);
+  const label = product.options.filter((o) => o.values.length > 1).map((o) => o.name).join(" / ") || "Variant";
+  return (
+    <label className="cp-field mt-5">
+      <select
+        value={pick.variant?.id ?? ""}
+        onChange={(e) => pick.pickVariant(e.target.value)}
+        disabled={only}
+        className="!pr-8 disabled:cursor-default disabled:text-neutral-500"
+      >
+        {product.variants.map((v) => <option key={v.id} value={v.id}>{name(v.title)}</option>)}
+      </select>
+      <span>{label}</span>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500" />
+    </label>
+  );
+}
+
+/** A Shopify CDN image at the width it's shown at, so full-size originals don't paint in slowly. */
+function sized(url: string | null, width: number) {
+  if (!url || !/cdn\.shopify\.com|\/cdn\/shop\//.test(url)) return url;
+  try {
+    const u = new URL(url, window.location.href);
+    u.searchParams.set("width", String(width));
+    return u.toString();
+  } catch {
+    return url;
+  }
 }
 
 function Options({ product, pick, small }: { product: CatalogProduct; pick: Pick; small?: boolean }) {

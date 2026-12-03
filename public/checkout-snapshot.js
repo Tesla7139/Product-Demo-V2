@@ -808,10 +808,37 @@
     var row = wallets;
     while (row && row.parentElement && row.parentElement.getBoundingClientRect().height <= row.getBoundingClientRect().height + 2 &&
       row.parentElement.tagName !== "FORM" && row.parentElement.tagName !== "MAIN") row = row.parentElement;
+    // the Delivery section's own block: its heading ("Delivery", "Shipping address"),
+    // up to the box that sits beside the Contact section
+    function deliveryBlock() {
+      var heads = Array.prototype.filter.call(document.querySelectorAll("main h2, main h3, form h2, form h3"), function (h) {
+        return !h.closest("aside") && h.getBoundingClientRect().height > 0;
+      });
+      var contact = heads.find(function (h) { return /^contact( information)?$/i.test(h.textContent.trim()); });
+      var deliv = heads.find(function (h) { return /^(delivery|shipping( address)?|ship to)$/i.test(h.textContent.trim()); });
+      if (!contact || !deliv) return null;
+      var block = deliv;
+      while (block.parentElement && !block.parentElement.contains(contact)) block = block.parentElement;
+      return block.parentElement ? block : null;
+    }
+    // the "OR" line between the express buttons and the form goes: the add-ons sit lower now
+    Array.prototype.forEach.call(document.querySelectorAll("main *, form *"), function (el) {
+      if (el.closest("aside") || el.children.length || !/^\s*or\s*$/i.test(el.textContent || "")) return;
+      var line = el;
+      while (line.parentElement && /^\s*or\s*$/i.test(line.parentElement.textContent || "") && line.parentElement.tagName !== "MAIN") line = line.parentElement;
+      line.style.display = "none";
+    });
+    // keep the room the line gave: nothing butts up against the express buttons
+    if (row && !row.closest("aside")) row.style.paddingBottom = "22px";
     var payAt = mainBtn;
     while (payAt && payAt.parentElement && payAt.parentElement.tagName !== "FORM" && payAt.parentElement.tagName !== "MAIN" &&
       !payAt.parentElement.querySelector("input, select, textarea, [role=radio], [role=checkbox]")) payAt = payAt.parentElement;
-    if (row && row.parentNode && !row.closest("aside")) {
+    // first choice: between the Contact section and the Delivery one
+    var delivery = deliveryBlock();
+    if (delivery) {
+      delivery.parentNode.insertBefore(box, delivery);
+      box.style.margin = "4px 0 30px";
+    } else if (row && row.parentNode && !row.closest("aside")) {
       row.parentNode.insertBefore(box, row.nextSibling);
       box.style.margin = "26px 0 6px";
     } else if (payAt && payAt.parentNode) {
