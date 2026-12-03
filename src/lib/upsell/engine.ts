@@ -224,7 +224,17 @@ function priceFit(ratio: number) {
  * and why. `relaxed` lets prices up to the cart's own value in; "any" lets in
  * every price (a list to browse, not a one-tap offer).
  */
-export function rankUpsells<T extends UpsellProduct>(cart: CartLine[], catalog: T[], relaxed: boolean | "any" = false): Ranked<T>[] {
+export type RankOptions = {
+  /** an add-on that names what was bought goes with it rather than being more of
+   * it (a "Solar Panel Charger Controller" after a "Solar Panel"); on for the
+   * stores in COMPLEMENT_STORES for now */
+  complements?: boolean;
+};
+
+/** Stores the add-on rule (RankOptions.complements) is tried on first. */
+export const COMPLEMENT_STORES = new Set(["bixpy.com"]);
+
+export function rankUpsells<T extends UpsellProduct>(cart: CartLine[], catalog: T[], relaxed: boolean | "any" = false, opts: RankOptions = {}): Ranked<T>[] {
   const value = cart.reduce((s, l) => s + l.price * l.qty, 0);
   if (!value) return [];
   const inCart = new Set(cart.map((l) => norm(l.title)));
@@ -279,7 +289,8 @@ export function rankUpsells<T extends UpsellProduct>(cart: CartLine[], catalog: 
     const addOn = ADD_ON.test(named) && !(type && cartTypes.has(type));
     const consumable = CONSUMABLE.test(is);
     const names = words(p.title).filter((w) => cartWords.has(w));
-    const same = words(core(p.title)).some((w) => cartKinds.has(w.replace(/s$/, ""))) && !consumable;
+    // (with `complements`, an add-on that names what was bought isn't another of it)
+    const same = words(core(p.title)).some((w) => cartKinds.has(w.replace(/s$/, ""))) && !consumable && !(opts.complements && addOn);
     // another of what was bought ("Canvas Cruiser" after a "Wool Cruiser")
     if (same) { fit -= 2; reasons.push(`the same kind of product (${kind(p.title)})`); }
     // an add-on that names the cart product is made for it ("Mesh Filter - Reencle
@@ -306,9 +317,9 @@ export function rankUpsells<T extends UpsellProduct>(cart: CartLine[], catalog: 
 }
 
 /** The two offer pages: the best pick, then a cheaper downsell from another family. */
-export function pickOffers<T extends UpsellProduct>(cart: CartLine[], catalog: T[]): { first: Ranked<T> | null; last: Ranked<T> | null; ranked: Ranked<T>[] } {
-  let ranked = rankUpsells(cart, catalog);
-  if (!ranked.length) ranked = rankUpsells(cart, catalog, true);
+export function pickOffers<T extends UpsellProduct>(cart: CartLine[], catalog: T[], opts: RankOptions = {}): { first: Ranked<T> | null; last: Ranked<T> | null; ranked: Ranked<T>[] } {
+  let ranked = rankUpsells(cart, catalog, false, opts);
+  if (!ranked.length) ranked = rankUpsells(cart, catalog, true, opts);
   const first = ranked[0] ?? null;
   const brand = brandWords(catalog);
   const fam = (r: Ranked<T>) => family(r.product.title, brand);

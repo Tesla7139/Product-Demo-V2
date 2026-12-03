@@ -10,7 +10,7 @@ import {
 import { UpsellPage } from "./UpsellPage";
 import { readDemoMode, showsEditing, showsUpsells, type DemoMode } from "@/lib/demoMode";
 import { ThankYouPage } from "./ThankYouPage";
-import { pickOffers } from "@/lib/upsell/engine";
+import { COMPLEMENT_STORES, pickOffers } from "@/lib/upsell/engine";
 import type { CheckoutBranding, ExpressWallet } from "@/lib/clone/checkoutBranding";
 
 // The order flow that follows the storefront copy: checkout → post-purchase
@@ -63,7 +63,8 @@ export function CheckoutFlow() {
 
   // offers come from the catalog; without any, payment goes straight to the confirmation
   // the upsell engine's two picks for this cart (src/lib/upsell/engine.ts)
-  const picks = useMemo(() => pickOffers(cart, catalog), [cart, catalog]);
+  const complements = COMPLEMENT_STORES.has((brand.host ?? "").replace(/^www\./, ""));
+  const picks = useMemo(() => pickOffers(cart, catalog, { complements }), [cart, catalog, complements]);
   const offers = useMemo(() => [picks.first, picks.last].flatMap((r) => (r ? [r.product] : [])), [picks]);
   useEffect(() => {
     if (!catalogReady || !cart.length) return;

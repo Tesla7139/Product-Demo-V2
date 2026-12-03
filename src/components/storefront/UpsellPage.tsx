@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Clock3 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { DemoImg } from "@/components/sections/demo/DemoImg";
 import { AnimatedCheck, money, type Brand, type CatalogProduct, type Line } from "./shared";
 
@@ -128,20 +128,19 @@ function OfferPageView({
 
   return (
     <div className="cp-fade">
-      {/* Shopify's post-purchase page is built from its own pieces (heading, text,
-          banner, image, select, buttons) in the checkout's colours: nothing else */}
-      <div className="text-center">
-        <div className="text-[13px] font-medium uppercase tracking-[0.12em] text-neutral-500">{page.kind === "first" ? "One-time offer" : "Last offer"}</div>
-        <h1 className="cp-heading mt-2 text-[26px] leading-tight">
-          {page.kind === "first" ? <>Add this to your order at {PCT}% off</> : <>Still yours at {PCT}% off</>}
-        </h1>
-        <p className="mt-2 text-[15px] text-neutral-600">Ships with your order. No need to enter your details again.</p>
-      </div>
-
-      <div className="mx-auto mt-6 flex max-w-[420px] items-center justify-center gap-2 rounded-[var(--co-r-ctl)] border border-[#dedede] bg-white py-2.5 text-[14px]">
-        <Clock3 className="size-4 text-neutral-500" strokeWidth={2} />
-        <span className="text-neutral-600">Offer expires in</span>
-        <span className="cp-bold w-[44px] tabular-nums text-[#d0021b]">{timer}</span>
+      {/* Shopify's post-purchase page is built from its own pieces (banner, image,
+          heading, text, select, buttons) in the checkout's colours: nothing else.
+          A banner carries the offer: a discount badge, the countdown, one line. */}
+      <div className="flex items-center gap-4 rounded-[var(--co-r-ctl)] border border-[#f6c9c9] bg-[#fdeeee] px-5 py-4 sm:gap-5 sm:px-6">
+        <DiscountBadge />
+        <div className="min-w-0">
+          <div className="cp-heading text-[26px] leading-none tabular-nums text-neutral-800">{timer}</div>
+          <p className="mt-1.5 text-[14px] text-neutral-700">
+            {page.kind === "first"
+              ? <>It&apos;s not too late to add this to your order at a special discount!</>
+              : <>Last chance: this one&apos;s still yours at {PCT}% off.</>}
+          </p>
+        </div>
       </div>
 
       {page.featured && <Featured product={page.featured} onDecline={onDecline} {...cardProps} />}
@@ -196,7 +195,7 @@ function Featured({
   const key = `f-${product.id}`;
 
   return (
-    <div className="mt-10 grid gap-10 border-t border-black/10 pt-10 md:grid-cols-[1fr_1fr]">
+    <div className="mt-8 grid gap-10 md:grid-cols-[1fr_1fr]">
       <div>
         <div className="mx-auto aspect-square max-w-[400px] overflow-hidden rounded-[var(--co-r-ctl)] border border-black/10 bg-white">
           <DemoImg key={current ?? "none"} src={sized(current, 900)} alt={product.title} className="cp-fade size-full object-contain" />
@@ -224,11 +223,11 @@ function Featured({
       </div>
 
       <div className="text-[15px]">
-        <h2 className="cp-heading text-[22px] leading-snug">{product.title}</h2>
-        <div className="mt-2 flex items-baseline gap-2.5 tabular-nums">
-          <span className="cp-bold text-[20px]">{fmt(pick.deal)}</span>
-          <s className="text-[15px] text-neutral-500">{fmt(pick.full)}</s>
-          <span className="text-[13px] font-medium text-[#1f8a4c]">Save {PCT}%</span>
+        <h2 className="cp-heading text-[24px] leading-snug">{product.title}</h2>
+        <div className="mt-3 flex flex-wrap items-center gap-3 tabular-nums">
+          <s className="text-[17px] text-neutral-500">{fmt(pick.full)}</s>
+          <span className="cp-bold text-[24px] text-[#1f8a4c]">{fmt(pick.deal)}</span>
+          <span className="rounded-[var(--co-r-ctl)] border border-[#b9e3c6] bg-[#ecf8ef] px-2.5 py-1.5 text-[12px] font-bold uppercase tracking-[0.04em] text-[#1f8a4c]">Save {PCT}%</span>
         </div>
         <VariantSelect product={product} pick={pick} />
         <QtyField pick={pick} />
@@ -241,7 +240,7 @@ function Featured({
           <Row label="Total" value={fmt(pick.deal * pick.qty)} big />
         </div>
         <Description text={product.description} />
-        <PayButton busy={paying === key} disabled={!!paying} label={`Pay now • ${fmt(pick.deal * pick.qty)}`} onClick={() => onPay(key, pick.line)} className="mt-4 h-[52px] w-full" />
+        <PayButton busy={paying === key} disabled={!!paying} label={`Add to order · ${fmt(pick.deal * pick.qty)}`} onClick={() => onPay(key, pick.line)} className="mt-4 h-[52px] w-full text-[16px]" />
         <DeclineButton disabled={!!paying} onDecline={onDecline} className="mt-2 w-full" />
       </div>
     </div>
@@ -282,12 +281,36 @@ function Price({ full, deal, fmt, small }: { full: number; deal: number; fmt: (n
   );
 }
 
+/** The banner's discount seal: an orange scalloped badge with a % sign. */
+function DiscountBadge() {
+  const points = Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * Math.PI * 2;
+    const r = i % 2 ? 25 : 30;
+    return `${32 + r * Math.cos(a)},${32 + r * Math.sin(a)}`;
+  }).join(" ");
+  return (
+    <svg viewBox="0 0 64 64" className="size-14 shrink-0 drop-shadow-sm sm:size-16" aria-hidden>
+      <defs>
+        <linearGradient id="cp-seal" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ff8a3d" />
+          <stop offset="1" stopColor="#e5531a" />
+        </linearGradient>
+      </defs>
+      <polygon points={points} fill="url(#cp-seal)" strokeLinejoin="round" />
+      <circle cx="32" cy="32" r="20" fill="none" stroke="#fff" strokeOpacity=".55" strokeWidth="1.5" />
+      <text x="32" y="41" textAnchor="middle" fontSize="26" fontWeight="800" fill="#fff" fontFamily="Arial, sans-serif">%</text>
+    </svg>
+  );
+}
+
 /**
- * One menu for the product's variant, as Shopify's post-purchase Select shows it.
- * A product sold in one version shows that version, fixed.
+ * One menu for the product's variant, as Shopify's post-purchase Select shows it,
+ * for a product sold in more than one version.
  */
 function VariantSelect({ product, pick }: { product: CatalogProduct; pick: Pick }) {
-  const only = product.variants.length <= 1;
+  // a product sold in one version has nothing to choose: no menu, as on Shopify's own page
+  if (product.variants.length <= 1) return null;
+  const only = false;
   const name = (t: string) => (t === "Default Title" ? "Standard" : t);
   const label = product.options.filter((o) => o.values.length > 1).map((o) => o.name).join(" / ") || "Variant";
   return (
