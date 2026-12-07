@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, CreditCard, Loader2, MapPin, Pencil, Plus, Trash2, UserRound, X } from "lucide-react";
 import { DemoImg } from "@/components/sections/demo/DemoImg";
 import { DEFAULT_ADDR, DEFAULT_EMAIL } from "@/components/sections/demo/DemoMock";
+import { ProfitOffer, ProfitOverlay } from "./ProfitOffer";
 import {
   AnimatedCheck, Checkbox, Field, MobileSummary, money, OrderSummary, SplitLayout, StoreHeader, textOn, Toast, useToast,
   type Brand, type CatalogProduct, type Line,
@@ -23,7 +24,7 @@ const SUGGEST_OFF = 25;
 const rise = (i: number): React.CSSProperties => ({ animationDelay: `${300 + i * 110}ms` });
 
 export function ThankYouPage({
-  brand, initialLines, catalog, orderNo, accent, currency, shipping, editing = true,
+  brand, initialLines, catalog, orderNo, accent, currency, shipping, editing = true, profit = false,
 }: {
   brand: Brand;
   /** what was paid for: the cart plus any accepted post-purchase offers */
@@ -37,6 +38,8 @@ export function ThankYouPage({
   editing?: boolean;
   /** the demo's "Upsells" option; the page's own upsells are discounted either way */
   upsells?: boolean;
+  /** ClickPost Profit: partner brands' offers, under the confirmation or over the page */
+  profit?: false | "embedded" | "overlay";
 }) {
   const fmt = (n: number) => money(n, currency);
   const [lines, setLines] = useState<Line[]>(initialLines);
@@ -135,6 +138,10 @@ export function ThankYouPage({
           <h1 className="cp-heading text-[22px] leading-tight">{cancelled ? "Your order is cancelled" : `Thank you, ${addr.first}!`}</h1>
         </div>
       </div>
+
+      {/* ClickPost Profit: the partner offer, first thing under the thank-you */}
+      {profit === "embedded" && !cancelled && <ProfitOffer className="mt-6" style={rise(1)} />}
+      {profit === "overlay" && !cancelled && <ProfitOverlay />}
 
       {cancelled ? (
         <div className="cp-rise mt-8 rounded-xl border border-neutral-200 p-6">

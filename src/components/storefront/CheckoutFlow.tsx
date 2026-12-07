@@ -8,7 +8,7 @@ import {
   StoreFrame, StoreHeader, textOn, type Brand, type CatalogProduct, type Line,
 } from "./shared";
 import { UpsellPage } from "./UpsellPage";
-import { readDemoMode, showsEditing, showsUpsells, type DemoMode } from "@/lib/demoMode";
+import { readDemoFeatures, readProfitStyle, showsEditing, showsProfit, showsUpsells, type DemoFeatures, type ProfitStyle } from "@/lib/demoMode";
 import { ThankYouPage } from "./ThankYouPage";
 import { COMPLEMENT_STORES, pickOffers } from "@/lib/upsell/engine";
 import type { CheckoutBranding, ExpressWallet } from "@/lib/clone/checkoutBranding";
@@ -32,7 +32,8 @@ export function CheckoutFlow() {
   const [stage, setStage] = useState<Stage>("checkout");
   const [accepted, setAccepted] = useState<Line[]>([]);
   // order editing, upsells or both: picked on the start screen
-  const [mode, setMode] = useState<DemoMode>("both");
+  const [mode, setMode] = useState<DemoFeatures>(["edit", "upsell"]);
+  const [profitStyle, setProfitStyle] = useState<ProfitStyle>("embedded");
   const [orderNo] = useState(orderNumber);
   // the store's real checkout design (undefined while it's being read)
   const [design, setDesign] = useState<CheckoutBranding | null | undefined>(undefined);
@@ -41,7 +42,8 @@ export function CheckoutFlow() {
     const b = readSession<Brand>("cp-brand") ?? {};
     /* eslint-disable react-hooks/set-state-in-effect -- hydrate from the session the storefront copy wrote */
     setBrand(b);
-    setMode(readDemoMode());
+    setMode(readDemoFeatures());
+    setProfitStyle(readProfitStyle());
     setCart(readSession<{ items: Line[] }>("cp-cart")?.items ?? []);
     setLoaded(true);
     // paid on the store's captured checkout (/preview/store-checkout): carry straight on
@@ -163,6 +165,7 @@ export function CheckoutFlow() {
         shipping={shipping}
         editing={showsEditing(mode)}
         upsells={showsUpsells(mode)}
+        profit={showsProfit(mode) ? profitStyle : false}
       />
     );
   } else {

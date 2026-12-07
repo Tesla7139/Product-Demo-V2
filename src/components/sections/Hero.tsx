@@ -6,13 +6,13 @@ import { Container } from "@/components/primitives/Container";
 import { DemoUrlInput } from "./demo/DemoUrlInput";
 import { hostOf, StorefrontViewer } from "@/components/storefront/StorefrontViewer";
 import { fadeUp, staggerContainer } from "@/lib/motion";
-import { saveDemoMode, type DemoMode } from "@/lib/demoMode";
+import { saveDemoFeatures, saveProfitStyle, type DemoFeature, type DemoFeatures, type ProfitStyle } from "@/lib/demoMode";
 
-// what the demo shows after payment, chosen under the field before pressing the CTA
-const MODES: { mode: DemoMode; label: string }[] = [
-  { mode: "edit", label: "Order editing" },
-  { mode: "upsell", label: "Upsells" },
-  { mode: "both", label: "Both" },
+// what the demo shows, one switch per feature under the field: any mix of them
+const FEATURES: { feature: DemoFeature; label: string }[] = [
+  { feature: "edit", label: "Order editing" },
+  { feature: "upsell", label: "Upsells" },
+  { feature: "profit", label: "ClickPost Profit" },
 ];
 
 // store URL -> path slug (its domain), e.g. "https://www.gullylabs.com/x" -> "gullylabs.com"
@@ -26,7 +26,12 @@ export function Hero() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
   // what the demo shows after payment; both by default
-  const [mode, setMode] = useState<DemoMode>("both");
+  const [features, setFeatures] = useState<DemoFeatures>(["edit", "upsell"]);
+  // how ClickPost Profit's offer shows: in the thank-you page (default) or over it
+  const [profitStyle, setProfitStyle] = useState<ProfitStyle>("embedded");
+  // a switch flips its feature; the last one left on stays on (the demo needs something to show)
+  const flip = (f: DemoFeature) =>
+    setFeatures((cur) => (cur.includes(f) ? (cur.length > 1 ? cur.filter((x) => x !== f) : cur) : [...cur, f]));
 
   // the "Product Tour" nav link fires this to nudge the store-URL input
   useEffect(() => {
@@ -67,7 +72,8 @@ export function Hero() {
     e.preventDefault();
     const v = url.trim();
     if (!v) return;
-    saveDemoMode(mode);
+    saveDemoFeatures(features);
+    saveProfitStyle(profitStyle);
     // reflect the store in the address bar so it can be copied/shared directly
     window.history.replaceState(null, "", `/product-demo/${slugFor(v)}`);
     setPreviewUrl(v);
@@ -120,39 +126,66 @@ export function Hero() {
             />
           </motion.div>
 
-          {/* a segmented switch: the chosen option sits on a blue pill that slides between them */}
+          {/* one switch per feature: turn on any mix before pressing the CTA */}
           <motion.div variants={fadeUp} className="mt-5">
             <div
-              role="radiogroup"
+              role="group"
               aria-label="What the demo shows"
-              className="relative inline-flex items-center gap-1 rounded-full bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(21,95,255,0.18)] ring-1 ring-[#0f172a]/[0.08]"
+              className="inline-flex flex-wrap items-center justify-center gap-1 rounded-full bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(21,95,255,0.18)] ring-1 ring-[#0f172a]/[0.08]"
             >
-              {MODES.map(({ mode: m, label }) => {
-                const on = mode === m;
+              {FEATURES.map(({ feature, label }) => {
+                const on = features.includes(feature);
                 return (
                   <button
-                    key={m}
+                    key={feature}
                     type="button"
-                    role="radio"
+                    role="switch"
                     aria-checked={on}
-                    onClick={() => setMode(m)}
-                    className={`relative rounded-full px-4 py-2 text-[0.85rem] font-semibold tracking-[-0.01em] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#155FFF]/20 sm:px-5 lg:text-[0.92rem] ${
-                      on ? "text-white" : "text-neutral-500 hover:text-neutral-900"
+                    onClick={() => flip(feature)}
+                    className={`flex items-center gap-2.5 rounded-full py-2 pl-2.5 pr-4 text-[0.85rem] font-semibold tracking-[-0.01em] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#155FFF]/20 lg:text-[0.92rem] ${
+                      on ? "bg-[#155FFF]/[0.07] text-[#155FFF]" : "text-neutral-500 hover:bg-neutral-50 hover:text-neutral-900"
                     }`}
                   >
-                    {on && (
-                      <motion.span
-                        layoutId="demo-mode-pill"
-                        transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                        className="absolute inset-0 rounded-full bg-gradient-to-b from-[#3d7bff] to-[#155FFF] shadow-[0_6px_16px_-6px_rgba(21,95,255,0.65),inset_0_1px_0_rgba(255,255,255,0.25)]"
+                    <span
+                      aria-hidden
+                      className={`relative h-[18px] w-8 shrink-0 rounded-full transition-colors duration-200 ${on ? "bg-gradient-to-b from-[#3d7bff] to-[#155FFF]" : "bg-neutral-200"}`}
+                    >
+                      <span
+                        className={`absolute left-[2px] top-[2px] size-[14px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-transform duration-200 ${on ? "translate-x-[14px]" : ""}`}
                       />
-                    )}
-                    <span className="relative">{label}</span>
+                    </span>
+                    {label}
                   </button>
                 );
               })}
             </div>
           </motion.div>
+
+          {/* with ClickPost Profit on: its offer in the thank-you page, or over it */}
+          {features.includes("profit") && (
+            <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="mt-3 flex items-center gap-2.5">
+              <span className="text-[0.8rem] font-medium text-neutral-500">ClickPost Profit offer:</span>
+              <div role="radiogroup" aria-label="How the ClickPost Profit offer shows" className="inline-flex rounded-full bg-white p-1 ring-1 ring-[#0f172a]/[0.08]">
+                {(["embedded", "overlay"] as const).map((s) => {
+                  const on = profitStyle === s;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setProfitStyle(s)}
+                      className={`rounded-full px-3.5 py-1.5 text-[0.8rem] font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#155FFF]/20 ${
+                        on ? "bg-gradient-to-b from-[#3d7bff] to-[#155FFF] text-white shadow-[0_4px_12px_-6px_rgba(21,95,255,0.7)]" : "text-neutral-500 hover:text-neutral-900"
+                      }`}
+                    >
+                      {s === "embedded" ? "Embedded" : "Overlay"}
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
         </motion.div>
       </Container>
 
