@@ -96,14 +96,42 @@
   // drew itself, else from the page's main button
   (function walletShape() {
     var wallets = document.querySelectorAll(".cp-wallet");
-    if (!wallets.length) return;
     var model = document.querySelector("#shop-pay-button, a[href*='shop_pay'], a[href*='payment=shop_pay']") ||
       Array.prototype.find.call(document.querySelectorAll("#checkout-main button[type=submit], main button[type=submit], form button[type=submit]"), function (b) {
         return b.getBoundingClientRect().height >= 36;
       });
     var radius = model && getComputedStyle(model).borderRadius;
-    if (!radius) return; // square corners ("0px") are a shape too
-    wallets.forEach(function (w) { w.style.borderRadius = radius; });
+    if (radius && wallets.length) wallets.forEach(function (w) { w.style.borderRadius = radius; }); // square corners ("0px") are a shape too
+
+    // the row itself: as many equal columns as it now holds buttons (a wallet taken
+    // out leaves no gap), every button the height of the Shop Pay one
+    var all = Array.prototype.slice.call(document.querySelectorAll(".cp-wallet, #shop-pay-button")).filter(function (w) { return !w.closest("aside"); });
+    var list = all[0] && all[0].closest("ul, ol");
+    if (!list || !all.every(function (w) { return list.contains(w); })) return;
+    var items = Array.prototype.filter.call(list.children, function (li) { return li.querySelector(".cp-wallet, #shop-pay-button"); });
+    var shop = document.querySelector("#shop-pay-button");
+    var h = (shop && shop.getBoundingClientRect().height) || 0;
+    if (!h) { var hs = all.map(function (w) { return w.getBoundingClientRect().height; }).filter(Boolean).sort(function (a, b) { return a - b; }); h = hs[0] || 48; }
+    var gap = parseFloat(getComputedStyle(list).columnGap) || parseFloat(getComputedStyle(list).gap) || 8;
+    list.style.display = "grid";
+    list.style.gridTemplateColumns = "repeat(" + items.length + ", minmax(0, 1fr))";
+    list.style.gap = gap + "px";
+    items.forEach(function (li) {
+      li.style.width = "auto";
+      li.style.minWidth = "0";
+      li.style.margin = "0";
+      li.style.flex = "none";
+      li.querySelectorAll("[data-cp-slot], .cp-wallet, #shop-pay-button").forEach(function (el) {
+        el.style.height = h + "px";
+        el.style.width = "100%";
+        el.style.minWidth = "0";
+        el.style.maxWidth = "none";
+        el.style.boxSizing = "border-box";
+        el.style.margin = "0";
+        // and the wrappers between it and its slot (Google Pay's carries a -4px margin)
+        for (var up = el.parentElement; up && up !== li; up = up.parentElement) { up.style.margin = "0"; up.style.width = "100%"; }
+      });
+    });
   })();
 
   /* ------------------------------ paying ------------------------------ */
