@@ -68,6 +68,18 @@
     { re: /venmo/i, bg: "#008cff", html: "<span style='color:#fff;font-weight:700;font-style:italic'>venmo</span>", spin: "#fff" },
     { re: /amazon/i, bg: "#ffd814", html: "<span style='color:#111;font-weight:700'>amazon pay</span>", spin: "#111" },
   ];
+  // Only the wallets the demo plays out (Shop Pay, PayPal, Google Pay) stay in the
+  // express row: others the capture's headless browser happened to be shown (Amazon
+  // Pay, Venmo, Apple Pay) aren't what a shopper on the store sees, and go
+  var OTHER_WALLET = /amazon|venmo|apple ?pay|klarna|afterpay|meta ?pay/i;
+  document.querySelectorAll("[data-cp-slot]").forEach(function (slot) {
+    if (!OTHER_WALLET.test(slot.getAttribute("data-cp-slot") || "") || slot.closest("aside")) return;
+    var item = slot.closest("li") || slot;
+    var counted = item.closest("[data-count]");
+    var list = item.parentElement;
+    item.remove();
+    if (counted && list) counted.setAttribute("data-count", String(list.querySelectorAll(":scope > li").length));
+  });
   document.querySelectorAll("[data-cp-slot]").forEach(function (slot) {
     var title = slot.getAttribute("data-cp-slot") || "";
     var wallet = WALLETS.find(function (w) { return w.re.test(title); });
