@@ -72,8 +72,14 @@
   // express row: others the capture's headless browser happened to be shown (Amazon
   // Pay, Venmo, Apple Pay) aren't what a shopper on the store sees, and go
   var OTHER_WALLET = /amazon|venmo|apple ?pay|klarna|afterpay|meta ?pay/i;
+  var seenWallet = {};
   document.querySelectorAll("[data-cp-slot]").forEach(function (slot) {
-    if (!OTHER_WALLET.test(slot.getAttribute("data-cp-slot") || "") || slot.closest("aside")) return;
+    var title = slot.getAttribute("data-cp-slot") || "";
+    if (slot.closest("aside")) return;
+    var kind = /paypal/i.test(title) ? "paypal" : /google ?pay/i.test(title) ? "google" : "";
+    var drop = OTHER_WALLET.test(title) || (kind && seenWallet[kind]);
+    if (kind) seenWallet[kind] = true;
+    if (!drop) return;
     var item = slot.closest("li") || slot;
     var counted = item.closest("[data-count]");
     var list = item.parentElement;
@@ -90,6 +96,31 @@
       slot.innerHTML = "<div class='cp-card'>" + title.replace(/</g, "&lt;") + "</div>";
     }
   });
+
+  // A checkout with none of the wallets the demo plays out gets all three, in
+  // Shopify's own express row ("Express checkout", then the buttons) above Contact
+  (function expressFallback() {
+    var mainHas = Array.prototype.some.call(document.querySelectorAll(".cp-wallet, #shop-pay-button"), function (w) { return !w.closest("aside"); });
+    var storeRow = document.querySelector("#express-checkout-wallets-wrapper");
+    if (mainHas || (storeRow && storeRow.getBoundingClientRect().height > 0)) return;
+    var heads = Array.prototype.filter.call(document.querySelectorAll("main h2, main h3, form h2, form h3"), function (h) { return !h.closest("aside"); });
+    var contact = heads.find(function (h) { return /^contact( information)?$/i.test(h.textContent.trim()); });
+    if (!contact) return;
+    var block = contact;
+    // up to the block that sits beside the next section
+    while (block.parentElement && block.parentElement.querySelectorAll("h2, h3").length <= 1 && block.parentElement.tagName !== "FORM" && block.parentElement.tagName !== "MAIN") block = block.parentElement;
+    var row = document.createElement("section");
+    row.className = "cp-express-fallback";
+    row.setAttribute("aria-label", "Express checkout");
+    row.style.cssText = "margin:0 0 24px;text-align:center";
+    var shop = "<span style='color:#fff;font-weight:800;font-size:22px;letter-spacing:-.04em'>shop</span>";
+    row.innerHTML = "<p style='margin:0 0 12px;font-size:14px;color:#707070'>Express checkout</p>" +
+      "<ul style='list-style:none;margin:0;padding:0'>" +
+      [["Pay with Shop Pay", "#5a31f4", "#fff", shop]].concat(WALLETS.slice(0, 2).map(function (w) { return [w.re.test("paypal") ? "Pay with PayPal" : "Pay with Google Pay", w.bg, w.spin, w.html]; }))
+        .map(function (w) { return "<li><button type='button' class='cp-wallet' data-cp-pay='wallet' aria-label='" + w[0] + "' style='height:48px;background:" + w[1] + ";color:" + w[2] + "'>" + w[3] + "</button></li>"; }).join("") +
+      "</ul>";
+    block.parentNode.insertBefore(row, block);
+  })();
 
   // Express buttons share one shape, the store's own (Shopify draws them all with
   // the checkout's button rounding): take it from the Shop Pay button the page

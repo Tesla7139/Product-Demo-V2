@@ -201,7 +201,9 @@ function Checkout({
   };
 
   const summary = <OrderSummary lines={lines} currency={currency} shipping={shipping} discountBox />;
-  const express = co?.express ?? [];
+  // the store's own wallets when its checkout could be read; otherwise the three
+  // the demo plays out, so a store that turned us away still shows express checkout
+  const express: ExpressWallet[] = co?.express?.length ? co.express : ["shop_pay", "paypal", "google_pay"];
 
   const form = (
     <form onSubmit={(e) => { e.preventDefault(); startPay("card"); }}>
@@ -215,11 +217,6 @@ function Checkout({
             {express.map((w) => (
               <WalletButton key={w} wallet={w} single={express.length === 1} busy={paying === w} onClick={() => startPay(w)} />
             ))}
-          </div>
-          <div className="mt-6 flex items-center gap-4 text-[14px] text-[#707070]">
-            <span className="h-px flex-1 bg-[#dedede]" />
-            OR
-            <span className="h-px flex-1 bg-[#dedede]" />
           </div>
         </section>
       )}

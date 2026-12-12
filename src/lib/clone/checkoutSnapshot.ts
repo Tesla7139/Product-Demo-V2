@@ -1,6 +1,7 @@
 import fs from "fs";
 import type { Browser, Page } from "puppeteer-core";
 import { rankHeroes, type UpsellProduct } from "@/lib/upsell/engine";
+import { getUpstream } from "@/lib/clone/upstream";
 
 // A store's real checkout, captured. A headless Chrome puts one product in a
 // cart on the store — its best-seller that the checkout will deliver (see
@@ -182,8 +183,33 @@ type RawProduct = {
   vendor?: string;
   body_html?: string;
   images?: { src?: string }[];
-  variants?: { available?: boolean; price?: string }[];
+  variants?: { id?: number; available?: boolean; price?: string }[];
 };
+
+type Pick = { handle: string; variant: number | null };
+
+/**
+ * The same picks, read by the server instead of the browser. Stores rate-limit
+ * the browser hard (a burst of catalog reads from it gets a 429 challenge) but
+ * answer the server's plain requests, so the browser is left only the cart.
+ */
+async function serverPicks(host: string): Promise<Pick[]> {
+  const base = `https://${host}`;
+  const [list, page] = await Promise.all([
+    getUpstream(`${base}/products.json?limit=250`, { accept: "application/json", page: false }).catch(() => null),
+    getUpstream(`${base}/collections/all?sort_by=best-selling`, { accept: "text/html", page: false }).catch(() => null),
+  ]);
+  let products: RawProduct[] = [];
+  try { if (list && list.status < 400) products = JSON.parse(list.body.toString("utf8")).products || []; } catch {}
+  const popular: string[] = [];
+  if (page && page.status < 400) {
+    for (const m of page.body.toString("utf8").matchAll(/\/products\/([a-z0-9][a-z0-9-]*)/g)) if (!popular.includes(m[1])) popular.push(m[1]);
+  }
+  const variantOf = new Map(
+    products.map((p) => [p.handle, (p.variants ?? []).find((v) => v.available !== false && Number(v.price) > 0)?.id ?? null])
+  );
+  return rankHeroes(toCatalog(products), popular).map((p) => ({ handle: p.handle, variant: variantOf.get(p.handle) ?? null }));
+}
 
 /** The store's products in the order to try them in the cart: best-sellers in stock across their sizes first. */
 async function candidates(page: Page): Promise<string[]> {
@@ -191,7 +217,11 @@ async function candidates(page: Page): Promise<string[]> {
     popular: string[];
     products: RawProduct[];
   };
-  const catalog: (UpsellProduct & { handle: string })[] = products.map((p) => {
+  return rankHeroes(toCatalog(products), popular).map((p) => p.handle);
+}
+
+function toCatalog(products: RawProduct[]): (UpsellProduct & { handle: string })[] {
+  return products.map((p) => {
     const vs = p.variants ?? [];
     const v = vs.find((x) => x.available !== false && Number(x.price) > 0);
     return {
@@ -208,26 +238,21 @@ async function candidates(page: Page): Promise<string[]> {
       details: (p.body_html ?? "").replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").slice(0, 1500),
     };
   });
-  return rankHeroes(catalog, popular).map((p) => p.handle);
 }
 
 // What a checkout says when it won't take the cart's product as it stands
 const UNDELIVERABLE =
   /not available for delivery|can.?t be (shipped|delivered)|cannot be (shipped|delivered)|doesn.?t ship to|not (be )?available in your (country|region)|sold out|out of stock|no longer available|isn.?t available/i;
 
-// Runs on the store (same origin, so its cart API answers): empty the cart, add one product, report the cart.
-const ADD_TO_CART = `(async (handle) => {
-  // an empty cart first: the browser keeps its cart between captures
+// Runs on the store (same origin, so its cart API answers): add one product, report the cart.
+// Each capture has its own fresh browser profile, so the cart starts empty; only a
+// retry with the next product (clear) has one to empty first. With the variant
+// already known (picked by the server) that's two requests: add, then read the cart.
+const ADD_TO_CART = `(async (handle, knownVariant, clear) => {
   const json = { "Content-Type": "application/json", Accept: "application/json" };
-  try { await fetch("/cart/clear.js", { method: "POST", headers: json, body: "{}" }); } catch {}
-  try {
-    const left = await (await fetch("/cart.js")).json();
-    if (left.items && left.items.length) {
-      await fetch("/cart/update.js", { method: "POST", headers: json, body: JSON.stringify({ updates: Object.fromEntries(left.items.map((i) => [i.key, 0])) }) });
-    }
-  } catch {}
-  let variant = null;
-  if (handle) {
+  if (clear) { try { await fetch("/cart/clear.js", { method: "POST", headers: json, body: "{}" }); } catch {} }
+  let variant = knownVariant ? { id: knownVariant } : null;
+  if (!variant && handle) {
     try {
       const p = await (await fetch("/products/" + encodeURIComponent(handle) + ".js")).json();
       variant = (p.variants || []).find((v) => v.available) || null;
@@ -267,7 +292,11 @@ function fail(host: string, why: string): null {
 
 async function capture(host: string, handle: string | null): Promise<CheckoutSnapshot | null> {
   const b = await getBrowser();
-  const page = await b.newPage();
+  // the server picks the product first (no browser requests for it)
+  const picked = await serverPicks(host).catch(() => [] as Pick[]);
+  // a fresh profile per capture: an empty cart, no state left from earlier ones
+  const context = await b.createBrowserContext();
+  const page = await context.newPage();
   try {
     await page.setUserAgent(UA);
     await page.setViewport({ width: 1440, height: 900 });
@@ -278,16 +307,36 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
     await page.goto(`https://${host}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
     // the product to open on: a pasted one first, then the store's best-sellers;
     // a checkout that won't deliver it (or finds it sold out) gets the next
-    const ranked = await candidates(page).catch(() => [] as string[]);
-    const order = [...new Set([...(handle ? [handle] : []), ...ranked])].slice(0, 4);
-    if (!order.length) order.push("");
+    // (the browser reads the catalog itself only when the server got nothing)
+    const ranked: Pick[] = picked.length
+      ? picked
+      : (await candidates(page).catch(() => [] as string[])).map((h) => ({ handle: h, variant: null }));
+    const order: Pick[] = [];
+    for (const p of [...(handle ? [{ handle, variant: ranked.find((r) => r.handle === handle)?.variant ?? null }] : []), ...ranked]) {
+      if (!order.some((o) => o.handle === p.handle)) order.push(p);
+      if (order.length === 4) break;
+    }
+    if (!order.length) order.push({ handle: "", variant: null });
+
+    // a store that's rate-limiting answers its cart API with an HTML challenge:
+    // wait a moment and try once more before giving up
+    const addToCart = async (p: Pick, clear: boolean) => {
+      const run = () => page.evaluate(`${ADD_TO_CART}(${JSON.stringify(p.handle || null)}, ${JSON.stringify(p.variant)}, ${clear})`) as Promise<CartJs | null>;
+      try {
+        return await run();
+      } catch {
+        await new Promise((r) => setTimeout(r, 5000));
+        await page.goto(`https://${host}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
+        return run();
+      }
+    };
 
     let cart: CartJs | null = null;
     let item: NonNullable<CartJs["items"]>[number] | undefined;
     let url = "";
     for (let i = 0; i < order.length; i += 1) {
       if (i) await page.goto(`https://${host}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
-      cart = (await page.evaluate(`${ADD_TO_CART}(${JSON.stringify(order[i] || null)})`)) as CartJs | null;
+      cart = await addToCart(order[i], i > 0);
       item = cart?.items?.[0];
       if (!item) continue;
       await page.goto(`https://${host}/checkout?skip_shop_pay=true`, { waitUntil: "networkidle2", timeout: 40000 }).catch(() => {});
@@ -305,7 +354,7 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
         .then(() => true)
         .catch(() => false);
       if (!refused) break;
-      console.warn(`[checkoutSnapshot] ${host}: the checkout won't deliver ${order[i] || "the first product"}, trying the next`);
+      console.warn(`[checkoutSnapshot] ${host}: the checkout won't deliver ${order[i].handle || "the first product"}, trying the next`);
       if (i === order.length - 1) break; // none would: the last one stands (its alert is hidden in the page)
     }
     if (!item) return fail(host, "add to cart failed");
@@ -352,7 +401,7 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
       },
     };
   } finally {
-    await page.close().catch(() => {});
+    await context.close().catch(() => {});
   }
 }
 
