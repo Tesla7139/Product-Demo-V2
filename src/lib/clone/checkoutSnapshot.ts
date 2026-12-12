@@ -294,9 +294,12 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
   const b = await getBrowser();
   // the server picks the product first (no browser requests for it)
   const picked = await serverPicks(host).catch(() => [] as Pick[]);
-  // a fresh profile per capture: an empty cart, no state left from earlier ones
-  const context = await b.createBrowserContext();
-  const page = await context.newPage();
+  // a fresh profile per capture: an empty cart, no state left from earlier ones.
+  // Serverless Chromium runs as a single process and can't open one, so there the
+  // shared profile is used and its cart emptied first.
+  const serverless = !!(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const context = serverless ? null : await b.createBrowserContext();
+  const page = context ? await context.newPage() : await b.newPage();
   try {
     await page.setUserAgent(UA);
     await page.setViewport({ width: 1440, height: 900 });
@@ -336,7 +339,7 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
     let url = "";
     for (let i = 0; i < order.length; i += 1) {
       if (i) await page.goto(`https://${host}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
-      cart = await addToCart(order[i], i > 0);
+      cart = await addToCart(order[i], i > 0 || !context);
       item = cart?.items?.[0];
       if (!item) continue;
       await page.goto(`https://${host}/checkout?skip_shop_pay=true`, { waitUntil: "networkidle2", timeout: 40000 }).catch(() => {});
@@ -401,7 +404,7 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
       },
     };
   } finally {
-    await context.close().catch(() => {});
+    await (context ? context.close() : page.close()).catch(() => {});
   }
 }
 
