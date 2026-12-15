@@ -1,4 +1,4 @@
-import { getUpstream } from "@/lib/clone/upstream";
+import { getUpstream, shopifyDataHost } from "@/lib/clone/upstream";
 import { cachedUpstream, cacheKey, DATA_TTL } from "@/lib/clone/cache";
 import { pickAddOns, type CartLine } from "@/lib/upsell/engine";
 
@@ -56,8 +56,10 @@ export async function checkoutUpsell(host: string, cart: CartLine[]): Promise<Ch
   const site = host.replace(/^www\./, "");
   const deal = DEALS[site] ?? DEFAULT_DEAL;
   try {
-    const up = await cachedUpstream(cacheKey("data", catalogUrl(site)), DATA_TTL, () =>
-      getUpstream(catalogUrl(site), { accept: "application/json", page: false })
+    // a headless store's catalog is on its checkout domain
+    const url = catalogUrl(await shopifyDataHost(host));
+    const up = await cachedUpstream(cacheKey("data", url), DATA_TTL, () =>
+      getUpstream(url, { accept: "application/json", page: false })
     );
     if (!up || up.status >= 400) return null;
     const { products = [] } = JSON.parse(up.body.toString("utf8")) as { products?: RawProduct[] };

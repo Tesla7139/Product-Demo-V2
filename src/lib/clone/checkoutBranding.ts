@@ -1,4 +1,4 @@
-import { getUpstream, nodeFetch } from "./upstream";
+import { getUpstream, nodeFetch, shopifyDataHost } from "./upstream";
 import { cachedUpstream, cacheKey, DATA_TTL } from "./cache";
 
 // Each store's real Shopify checkout design. Shopify ships a store's checkout
@@ -145,12 +145,19 @@ type ShopifyProduct = { variants?: { id: number; available?: boolean; price?: st
 /** Cookie header from Set-Cookie lines (name=value pairs only). */
 const cookieHeader = (setCookies: string[]) => setCookies.map((c) => c.split(";")[0]).join("; ");
 
-async function fetchCheckoutBranding(host: string): Promise<CheckoutBranding | null> {
-  const catalogUrl = `https://${host}/products.json?limit=30`;
+function brandingFail(store: string, why: string): null {
+  console.error(`[checkoutBranding] ${store}: ${why}`);
+  return null;
+}
+
+async function fetchCheckoutBranding(store: string): Promise<CheckoutBranding | null> {
+  // a headless store's catalog, cart and checkout are on its checkout domain
+  const host = await shopifyDataHost(store);
+  const catalogUrl = `https://${host}/products.json?limit=250`; // the newest can all be sold out
   const catalog = await cachedUpstream(cacheKey("data", catalogUrl), DATA_TTL, () =>
     getUpstream(catalogUrl, { accept: "application/json", page: false })
   );
-  if (!catalog || catalog.status >= 400) return null;
+  if (!catalog || catalog.status >= 400) return brandingFail(store, `catalog at ${host}: ${catalog ? catalog.status : "no answer"}`);
   let variant: number | undefined;
   try {
     const { products } = JSON.parse(catalog.body.toString("utf8")) as { products?: ShopifyProduct[] };
@@ -161,7 +168,7 @@ async function fetchCheckoutBranding(host: string): Promise<CheckoutBranding | n
   } catch {
     return null;
   }
-  if (!variant) return null;
+  if (!variant) return brandingFail(store, `nothing in stock at ${host}`);
 
   // a throwaway cart, then the store's real checkout page for it
   const added = await nodeFetch(`https://${host}/cart/add.js`, {
@@ -170,7 +177,7 @@ async function fetchCheckoutBranding(host: string): Promise<CheckoutBranding | n
     contentType: "application/json",
     body: JSON.stringify({ items: [{ id: variant, quantity: 1 }] }),
   });
-  if (!added || added.status >= 400 || !added.setCookies.length) return null;
+  if (!added || added.status >= 400 || !added.setCookies.length) return brandingFail(store, `add to cart: ${added ? added.status : "no answer"}`);
   // Shopify's checkout turns Node's fetch away (403) but lets curl through, which
   // getUpstream falls back to; no headless fallback, it can't carry the cart cookie
   const checkout = await getUpstream(`https://${host}/checkout`, {
@@ -178,7 +185,8 @@ async function fetchCheckoutBranding(host: string): Promise<CheckoutBranding | n
     cookie: cookieHeader(added.setCookies),
     page: false,
   });
-  if (!checkout || checkout.status >= 400 || !/\/checkouts?\//.test(checkout.finalUrl)) return null;
+  if (!checkout || checkout.status >= 400 || !/\/checkouts?\//.test(checkout.finalUrl))
+    return brandingFail(store, `checkout: ${checkout ? `${checkout.status} at ${checkout.finalUrl.slice(0, 100)}` : "no answer"}`);
   return parseCheckoutBranding(checkout.body.toString("utf8"));
 }
 

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getUpstream, isBlockedHost, unlockStorefront } from "@/lib/clone/upstream";
+import { getUpstream, isBlockedHost, shopifyDataHost, unlockStorefront } from "@/lib/clone/upstream";
 import { cachedUpstream, cacheKey, DATA_TTL, PAGE_TTL } from "@/lib/clone/cache";
 import { BACKGROUND_SCRIPTS, stripBackgroundScripts } from "@/lib/clone/blocklist";
 import { alternateHosts, englishAlternate } from "@/lib/clone/locale";
@@ -40,6 +40,8 @@ async function resolve(req: NextRequest, ctx: Ctx) {
   if (inner !== host && isBlockedHost(inner)) return null;
   return { host: inner, target: `https://${inner}${rest}${req.nextUrl.search}` };
 }
+
+const SHOPIFY_DATA = /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/(?:products\.json|products\/[^/]+\.js(?:on)?|cart\.js|collections\/[^/]+\/products\.json|recommendations\/products\.json)$/i;
 
 function isPageLoad(req: NextRequest) {
   const dest = req.headers.get("sec-fetch-dest");
@@ -110,6 +112,12 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   if (!r) return new NextResponse("Invalid store", { status: 400 });
 
   const page = isPageLoad(req);
+  // Shopify's store data (catalog, products, cart): a headless store serves it from
+  // its checkout domain, not its custom shop front
+  if (!page && SHOPIFY_DATA.test(new URL(r.target).pathname)) {
+    const data = await shopifyDataHost(r.host);
+    if (data !== r.host) r.target = r.target.replace(`https://${r.host}`, `https://${data}`);
+  }
   const digest = req.cookies.get(cookieName(bare(r.host)))?.value;
   // Pages and the theme's data requests both go through the shared cache: data
   // lookups repeat as a shopper browses, and the page a preview opens on has

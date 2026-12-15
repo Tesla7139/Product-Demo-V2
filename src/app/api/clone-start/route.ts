@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getUpstream, isBlockedHost } from "@/lib/clone/upstream";
+import { getUpstream, isBlockedHost, shopifyDataHost } from "@/lib/clone/upstream";
 import { englishAlternate } from "@/lib/clone/locale";
 import { cachedUpstream, cacheKey, DATA_TTL, PAGE_TTL } from "@/lib/clone/cache";
 import { checkoutSnapshot } from "@/lib/clone/checkoutSnapshot";
@@ -95,17 +95,18 @@ async function productPick(site: string): Promise<{ path: string; line: StartLin
 }
 
 const catalogUrl = (site: string) => `https://${site}/products.json?limit=100`;
-const catalog = (site: string) =>
-  cachedUpstream(cacheKey("data", catalogUrl(site)), DATA_TTL, () =>
-    getUpstream(catalogUrl(site), { accept: "application/json", page: false })
-  );
+// (a headless store's catalog is on its checkout domain: see shopifyDataHost)
+const catalog = async (site: string) => {
+  const url = catalogUrl(await shopifyDataHost(site));
+  return cachedUpstream(cacheKey("data", url), DATA_TTL, () => getUpstream(url, { accept: "application/json", page: false }));
+};
 
 // The currency the catalog's prices are in. A store prices its products.json in
 // the visitor's local currency (Shopify Markets): bluntcases.com answers in INR
 // from India and USD from the US, while its own "shop currency" says USD either
 // way. Its cart, asked the same way, names the one the prices are actually in.
 async function presentmentCurrency(site: string): Promise<string | null> {
-  const url = `https://${site}/cart.js`;
+  const url = `https://${await shopifyDataHost(site)}/cart.js`;
   const up = await cachedUpstream(cacheKey("data", url), DATA_TTL, () => getUpstream(url, { accept: "application/json", page: false })).catch(() => null);
   if (!up || up.status >= 400) return null;
   try {

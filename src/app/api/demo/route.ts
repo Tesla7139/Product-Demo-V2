@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { shopifyDataHost } from "@/lib/clone/upstream";
 import { execFile } from "child_process";
 import { promisify } from "util";
 
@@ -541,15 +542,17 @@ export async function POST(req: Request) {
     return NextResponse.json(hit.data);
   }
 
-  const productsUrl = `${url.origin}/products.json?limit=8`;
-  const collectionsUrl = `${url.origin}/collections/all/products.json?limit=8`;
+  // Shopify's store data: a headless store serves it from its checkout domain
+  const dataOrigin = `https://${await shopifyDataHost(url.hostname).catch(() => url.hostname)}`;
+  const productsUrl = `${dataOrigin}/products.json?limit=8`;
+  const collectionsUrl = `${dataOrigin}/collections/all/products.json?limit=8`;
 
   // Phase 1 — fast path (Node + curl), concurrent, NO Jina. Handles every store
   // that isn't behind a Node-blocking WAF, with zero rate-limited requests.
   const [directHtml, directPj, cartJson] = await Promise.all([
     directText(url.toString(), false),
     directJson(productsUrl),
-    directJson(`${url.origin}/cart.js`),
+    directJson(`${dataOrigin}/cart.js`),
   ]);
   let html = directHtml;
   let productsJson = directPj;

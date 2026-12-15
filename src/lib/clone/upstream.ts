@@ -206,3 +206,45 @@ export async function unlockStorefront(origin: string, form: string): Promise<st
   }
   return null;
 }
+
+/**
+ * The domain the store's cart and checkout run on. Usually the store itself; a
+ * headless store (Hydrogen and the like) has a custom shop front, and its Shopify
+ * cart lives on another domain it links to (checkout.<store>, or its myshopify one).
+ */
+async function findDataHost(host: string): Promise<string> {
+  const cartAt = async (h: string): Promise<string | null> => {
+    const r = await getUpstream(`https://${h}/cart.js`, { accept: "application/json", page: false }).catch(() => null);
+    if (!r || r.status >= 400 || !/json|javascript/i.test(r.contentType)) return null;
+    try { JSON.parse(r.body.toString("utf8")); } catch { return null; }
+    try { return new URL(r.finalUrl).hostname; } catch { return h; }
+  };
+  if (await cartAt(host)) return host;
+  const home = await getUpstream(`https://${host}/`, { accept: "text/html", page: false }).catch(() => null);
+  const html = home ? home.body.toString("utf8") : "";
+  const root = host.replace(/^www\./i, "").toLowerCase();
+  const seen = new Map<string, number>();
+  for (const m of html.matchAll(/\b((?:checkout|shop|store|cart)\.[a-z0-9.-]+|[a-z0-9-]+\.myshopify\.com)\b/gi)) {
+    const h = m[1].toLowerCase();
+    if (h.endsWith(".myshopify.com") || h.endsWith(`.${root}`)) seen.set(h, (seen.get(h) || 0) + 1);
+  }
+  // the most-linked first (a checkout domain is on every cart button)
+  for (const h of [...seen.keys()].sort((a, b) => (seen.get(b) || 0) - (seen.get(a) || 0)).slice(0, 3)) {
+    const found = await cartAt(h);
+    if (found) return found;
+  }
+  return host;
+}
+
+const dataHosts = new Map<string, { at: number; value: Promise<string> }>();
+const DATA_HOST_TTL = 60 * 60 * 1000;
+
+/** findDataHost, remembered per store for an hour. */
+export function shopifyDataHost(host: string): Promise<string> {
+  const key = host.toLowerCase();
+  const hit = dataHosts.get(key);
+  if (hit && Date.now() - hit.at < DATA_HOST_TTL) return hit.value;
+  const value = findDataHost(key).catch(() => key);
+  dataHosts.set(key, { at: Date.now(), value });
+  return value;
+}

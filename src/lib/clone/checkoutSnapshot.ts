@@ -1,7 +1,7 @@
 import fs from "fs";
 import type { Browser, Page } from "puppeteer-core";
 import { rankHeroes, type UpsellProduct } from "@/lib/upsell/engine";
-import { getUpstream } from "@/lib/clone/upstream";
+import { getUpstream, shopifyDataHost } from "@/lib/clone/upstream";
 
 // A store's real checkout, captured. A headless Chrome puts one product in a
 // cart on the store — its best-seller that the checkout will deliver (see
@@ -293,7 +293,8 @@ function fail(host: string, why: string): null {
 async function capture(host: string, handle: string | null): Promise<CheckoutSnapshot | null> {
   const b = await getBrowser();
   // the server picks the product first (no browser requests for it)
-  const picked = await serverPicks(host).catch(() => [] as Pick[]);
+  const shop = await shopifyDataHost(host);
+  const picked = await serverPicks(shop).catch(() => [] as Pick[]);
   // a fresh profile per capture: an empty cart, no state left from earlier ones.
   // Serverless Chromium runs as a single process and can't open one, so there the
   // shared profile is used and its cart emptied first.
@@ -307,7 +308,7 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
     page.on("request", (r) => (TRACKERS.test(r.url()) ? r.abort() : r.continue()).catch(() => {}));
 
     // a light same-origin page, so the cart calls run on the store itself
-    await page.goto(`https://${host}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    await page.goto(`https://${shop}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
     // the product to open on: a pasted one first, then the store's best-sellers;
     // a checkout that won't deliver it (or finds it sold out) gets the next
     // (the browser reads the catalog itself only when the server got nothing)
@@ -329,7 +330,7 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
         return await run();
       } catch {
         await new Promise((r) => setTimeout(r, 5000));
-        await page.goto(`https://${host}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
+        await page.goto(`https://${shop}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
         return run();
       }
     };
@@ -338,11 +339,11 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
     let item: NonNullable<CartJs["items"]>[number] | undefined;
     let url = "";
     for (let i = 0; i < order.length; i += 1) {
-      if (i) await page.goto(`https://${host}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
+      if (i) await page.goto(`https://${shop}/cart.js`, { waitUntil: "domcontentloaded", timeout: 20000 });
       cart = await addToCart(order[i], i > 0 || !context);
       item = cart?.items?.[0];
       if (!item) continue;
-      await page.goto(`https://${host}/checkout?skip_shop_pay=true`, { waitUntil: "networkidle2", timeout: 40000 }).catch(() => {});
+      await page.goto(`https://${shop}/checkout?skip_shop_pay=true`, { waitUntil: "networkidle2", timeout: 40000 }).catch(() => {});
       url = page.url();
       if (!/\/checkouts?\//.test(url) || /shop\.app/.test(url)) return fail(host, `checkout landed on ${url.slice(0, 120)}`);
       const refused = await page
@@ -400,7 +401,7 @@ async function capture(host: string, handle: string | null): Promise<CheckoutSna
         variant: item.variant_title && item.variant_title !== "Default Title" ? item.variant_title : "",
         price: item.final_price / 100,
         qty: item.quantity,
-        image: item.image ? new URL(item.image, `https://${host}`).href : null,
+        image: item.image ? new URL(item.image, `https://${shop}`).href : null,
       },
     };
   } finally {
