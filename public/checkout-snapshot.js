@@ -569,7 +569,6 @@
     [/city|town|suburb/i, "Enter a city"],
     [/state|province|county|zone/i, "Select a state / province"],
     [/zip|postal|post ?code/i, "Enter a ZIP / postal code"],
-    [/phone|mobile/i, "Enter a phone number"],
   ];
   // what the shopper reads on the field ("City"), else what its autofill name says
   // ("address-level2" is the city, not the address)
@@ -613,6 +612,8 @@
     var first = null;
     fields.forEach(function (el) {
       clearError(el);
+      // phone is never asked for here, even where the store marks it required
+      if (/phone|mobile|^tel$/i.test(fieldName(el)) || el.type === "tel") return;
       var msg = messageFor(el);
       var required = marked ? el.required || el.getAttribute("aria-required") === "true" : !!msg;
       if (!required) return;
