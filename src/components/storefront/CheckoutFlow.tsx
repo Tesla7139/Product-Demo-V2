@@ -242,6 +242,11 @@ function Checkout({
               <WalletButton key={w} wallet={w} single={express.length === 1} busy={paying === w} onClick={() => startPay(w)} />
             ))}
           </div>
+          <div className="mt-6 flex items-center gap-4 text-[14px] text-[#707070]" aria-hidden>
+            <span className="h-px flex-1 bg-[#dedede]" />
+            OR
+            <span className="h-px flex-1 bg-[#dedede]" />
+          </div>
         </section>
       )}
 
