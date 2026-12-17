@@ -6,6 +6,7 @@ import { ChevronDown, CreditCard, Loader2, MapPin, Pencil, Plus, Trash2, UserRou
 import { DemoImg } from "@/components/sections/demo/DemoImg";
 import { DEFAULT_ADDR, DEFAULT_EMAIL } from "@/components/sections/demo/DemoMock";
 import { ProfitOffer, ProfitOverlay } from "./ProfitOffer";
+import { isProtection } from "@/lib/demoMode";
 import {
   AnimatedCheck, Checkbox, Field, MobileSummary, money, OrderSummary, SplitLayout, StoreHeader, textOn, Toast, useToast,
   type Brand, type CatalogProduct, type Line,
@@ -231,14 +232,15 @@ export function ThankYouPage({
                       <div className="truncate text-[14px]">{l.title}</div>
                       <div className="text-[13px] text-neutral-500">{[l.variant, fmt(l.price)].filter(Boolean).join(" · ")}</div>
                     </div>
-                    <div className="flex h-9 items-center rounded-lg border border-neutral-300">
+                    {/* shipping protection is one per order: no quantity to change */}
+                    {!isProtection(l) && <div className="flex h-9 items-center rounded-lg border border-neutral-300">
                       <button aria-label="Decrease" onClick={() => setDraft((d) => d.map((x) => (x.id === l.id ? { ...x, qty: Math.max(1, x.qty - 1) } : x)))} className="w-8">−</button>
                       <span className="w-6 text-center text-sm">{l.qty}</span>
                       <button aria-label="Increase" onClick={() => setDraft((d) => d.map((x) => (x.id === l.id ? { ...x, qty: x.qty + 1 } : x)))} className="w-8">+</button>
-                    </div>
+                    </div>}
                     <button
                       aria-label={`Remove ${l.title}`}
-                      disabled={draft.length <= 1}
+                      disabled={!isProtection(l) && draft.filter((x) => !isProtection(x)).length <= 1}
                       onClick={() => setDraft((d) => d.filter((x) => x.id !== l.id))}
                       className="flex size-9 items-center justify-center rounded-lg border border-neutral-300 text-neutral-500 disabled:opacity-30"
                     >

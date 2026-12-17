@@ -15,6 +15,12 @@
   var ORIGIN = CFG.origin || location.origin;
   var NEXT = ORIGIN + "/preview/checkout?start=processing";
 
+  // shipping protection's badge: a blue tile, a shield, a parcel
+  var PROTECT_ICON =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 58'><rect width='58' height='58' rx='10' fill='#2f55e4'/>" +
+    "<path d='M29 11l15 5.5v10.5c0 10-6.4 17.4-15 20-8.6-2.6-15-10-15-20V16.5z' fill='#dbe8ff' stroke='#fff' stroke-width='2.5' stroke-linejoin='round'/>" +
+    "<path d='M29 21.5l7.5 4v8.5L29 38l-7.5-4v-8.5z' fill='#4f8df7'/><path d='M21.5 25.5L29 29.5l7.5-4M29 29.5V38' fill='none' stroke='#2f55e4' stroke-width='1.4' stroke-linejoin='round'/></svg>";
+
   function read(k) { try { return JSON.parse(sessionStorage.getItem(k) || "null"); } catch { return null; } }
   function write(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } }
 
@@ -734,14 +740,15 @@
     var carts = Array.prototype.filter.call(document.querySelectorAll("aside [role=table]"), function (t) { return t.querySelector("img"); });
     var table = carts.find(function (t) { return t.getBoundingClientRect().height > 0; }) || carts[0];
     var cartSection = table && table.closest("section");
-    if (!deal || !deal.items || !deal.items.length || !cartSection || !CFG.line) return;
+    if (!cartSection || !CFG.line) return;
+    var hasDeal = !!(deal && deal.items && deal.items.length);
     var base = CFG.line;
     var added = {};
     var fmt = function (n) {
       try { return new Intl.NumberFormat("en-US", { style: "currency", currency: brand.currency || "USD" }).format(n); } catch { return "$" + n.toFixed(2); }
     };
     var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
-    var thumb = function (src, w) { return src ? src + (src.indexOf("?") < 0 ? "?" : "&") + "width=" + w : ""; };
+    var thumb = function (src, w) { return src && !/^data:/.test(src) ? src + (src.indexOf("?") < 0 ? "?" : "&") + "width=" + w : src || ""; };
 
     // the page's own measures: its border colour, muted text and button colour
     var field = document.querySelector("aside input");
@@ -864,9 +871,9 @@
     });
     // ours, in the checkout's own style; the store's own add-on box (its "Add"
     // buttons) goes from the summary
-    var found = storeBox();
+    var found = hasDeal ? storeBox() : null;
     if (found) found.box.style.display = "none";
-    var box = ownBox();
+    var box = hasDeal ? ownBox() : null;
     // on the left, in the checkout itself: right under the express buttons (Shop
     // Pay, PayPal, Google Pay), above "OR"; without them, above the pay button
     var wallets = document.querySelector("#express-checkout-wallets-wrapper");
@@ -906,7 +913,9 @@
       !payAt.parentElement.querySelector("input, select, textarea, [role=radio], [role=checkbox]")) payAt = payAt.parentElement;
     // first choice: between the Contact section and the Delivery one
     var delivery = deliveryBlock();
-    if (delivery) {
+    if (!box) {
+      /* no add-ons for this store */
+    } else if (delivery) {
       delivery.parentNode.insertBefore(box, delivery);
       box.style.margin = "4px 0 30px";
     } else if (row && row.parentNode && !row.closest("aside")) {
@@ -924,8 +933,10 @@
       }
       after.parentNode.insertBefore(box, after.nextSibling);
     }
-    box.classList.add("cp-up");
-    box.setAttribute("aria-label", deal.title);
+    if (box) {
+      box.classList.add("cp-up");
+      box.setAttribute("aria-label", deal.title);
+    }
 
     // a cart row for an add-on: the store's own row, re-dressed
     var model = table.querySelector("[role=rowgroup]:last-child [role=row]") || table.querySelector("[role=row]:last-child");
@@ -1048,10 +1059,98 @@
       }
       totals();
     }
-    box.addEventListener("click", onPick, true);
-    box.addEventListener("keydown", function (e) {
-      if ((e.key === " " || e.key === "Enter") && e.target.closest("[data-cp-up]")) onPick(e);
-    }, true);
+    if (box) {
+      box.addEventListener("click", onPick, true);
+      box.addEventListener("keydown", function (e) {
+        if ((e.key === " " || e.key === "Enter") && e.target.closest("[data-cp-up]")) onPick(e);
+      }, true);
+    }
+
+    /* ------------------------ shipping protection ------------------------ */
+    // A shipping protection offer under the shipping method, as protection apps
+    // (Route, Seel, Corso) put one on the checkout: their badge, the price, what it
+    // covers, and a switch. Switched on, it joins the order as a line of its own.
+    // Shown unless it's switched off on the start screen ("cp-mode"; the same fee
+    // as protectionFee in src/lib/demoMode.ts).
+    var modes = null;
+    try { modes = sessionStorage.getItem("cp-mode"); } catch { /* storage blocked */ }
+    if (modes === "both" || (modes && modes.split(",").indexOf("protect") < 0)) return;
+    var fee = Math.max(2, Math.round(base.price * base.qty * 0.03 * 100) / 100);
+    // (quotes encoded too: it goes in an attribute)
+    var shield = "data:image/svg+xml," + encodeURIComponent(PROTECT_ICON).replace(/'/g, "%27");
+    // the checkout's own link colour ("Sign in", "Change"): a visible link that reads on white
+    var light = function (c) {
+      var m = (c || "").match(/\d+(\.\d+)?/g);
+      return !m || (m.length > 3 && +m[3] === 0) || (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) > 200;
+    };
+    var link = Array.prototype.find.call(document.querySelectorAll("main a, form a"), function (a) {
+      return !a.closest("aside") && a.getBoundingClientRect().height > 0 && (a.textContent || "").trim() && !light(getComputedStyle(a).color);
+    });
+    var linkColor = link ? getComputedStyle(link).color : ink;
+    // a light hairline, as the protection apps draw it, on any background
+    var cardLine = "rgba(0,0,0,.13)";
+    css.textContent +=
+      ".cp-pr-card{display:flex;align-items:center;gap:16px;padding:20px 22px;border:1px solid " + cardLine + ";border-radius:14px;background:#fff;text-align:left}" +
+      ".cp-pr-ic{flex:none;width:58px;height:58px;border-radius:10px;overflow:hidden}" +
+      ".cp-pr-ic img{width:100%;height:100%;display:block}" +
+      ".cp-pr-t{font-size:1.07em;font-weight:600;line-height:1.35}" +
+      ".cp-pr-d{margin-top:3px;font-size:1.07em;line-height:1.4}" +
+      ".cp-pr-sw{flex:none;position:relative;width:60px;height:36px;margin-left:auto;border:1px solid " + cardLine + ";border-radius:999px;background:#fff;cursor:pointer;transition:background .2s,border-color .2s}" +
+      ".cp-pr-sw::after{content:'';position:absolute;top:50%;left:6px;width:20px;height:20px;margin-top:-10px;border-radius:50%;background:#6b6b6b;transition:transform .2s,background .2s}" +
+      ".cp-pr-sw[aria-checked=true]{background:" + ink + ";border-color:" + ink + "}" +
+      ".cp-pr-sw[aria-checked=true]::after{transform:translateX(26px);background:" + inkText + "}" +
+      ".cp-pr-sw:focus-visible{outline:2px solid " + ink + ";outline-offset:2px}" +
+      ".cp-pr-terms{margin-top:14px;color:" + muted + ";font-size:.93em;line-height:1.5;text-align:left}" +
+      ".cp-pr-terms a{color:" + linkColor + ";text-decoration:underline}";
+    var guard = document.createElement("section");
+    guard.className = "cp-pr";
+    guard.innerHTML =
+      "<div class='cp-pr-card'><span class='cp-pr-ic'><img alt='' src='" + shield + "'></span>" +
+      "<div style='flex:1;min-width:0'><div class='cp-pr-t'>Shipping protection (" + fmt(fee) + ")</div>" +
+      "<div class='cp-pr-d'>Add protection for this order against loss, theft or damage during delivery.</div></div>" +
+      "<button type='button' class='cp-pr-sw' role='switch' aria-checked='false' aria-label='Shipping protection, " + fmt(fee) + "'></button></div>" +
+      "<p class='cp-pr-terms'>By adding parcel protection you agree that you have read and accept the <a href='#' data-cp-terms>terms and conditions</a>.</p>";
+    // under the shipping method, above payment: the Payment section's own block
+    function paymentBlock() {
+      var heads = Array.prototype.filter.call(document.querySelectorAll("main h2, main h3, form h2, form h3"), function (h) {
+        return !h.closest("aside") && h.getBoundingClientRect().height > 0;
+      });
+      var pay = heads.find(function (h) { return /^(payment|pay with)/i.test(h.textContent.trim()); });
+      var before = heads.find(function (h) { return /^(shipping|delivery)( method)?s?$/i.test(h.textContent.trim()); });
+      if (!pay || !before) return null;
+      var block = pay;
+      while (block.parentElement && !block.parentElement.contains(before)) block = block.parentElement;
+      return block.parentElement ? block : null;
+    }
+    var payBlock = paymentBlock();
+    if (payBlock) {
+      payBlock.parentNode.insertBefore(guard, payBlock);
+      guard.style.margin = "0 0 34px";
+    } else if (payAt && payAt.parentNode) {
+      payAt.parentNode.insertBefore(guard, payAt);
+      guard.style.margin = "0 0 24px";
+    } else return;
+    var sw = guard.querySelector(".cp-pr-sw");
+    var protection = { id: "cp-protection", title: "Shipping protection", price: fee, compareAt: 0, image: shield };
+    guard.querySelector("[data-cp-terms]").addEventListener("click", function (e) { e.preventDefault(); });
+    sw.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var rowgroup = model.parentNode;
+      if (added[protection.id]) {
+        delete added[protection.id];
+        var old = rowgroup.querySelector("[data-cp-addon='cp-protection']");
+        if (old) old.remove();
+        sw.setAttribute("aria-checked", "false");
+      } else {
+        added[protection.id] = protection;
+        var line = rowFor(protection);
+        rowgroup.appendChild(line);
+        if (line.animate) line.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "ease-out" });
+        sw.setAttribute("aria-checked", "true");
+      }
+      totals();
+    });
   })();
 
   /* ------------------------------ sharp images ------------------------------ */

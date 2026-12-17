@@ -8,7 +8,10 @@ import {
   StoreFrame, StoreHeader, textOn, type Brand, type CatalogProduct, type Line,
 } from "./shared";
 import { UpsellPage } from "./UpsellPage";
-import { readDemoFeatures, readProfitStyle, showsEditing, showsProfit, showsUpsells, type DemoFeatures, type ProfitStyle } from "@/lib/demoMode";
+import {
+  isProtection, PROTECTION_ID, protectionFee, readDemoFeatures, readProfitStyle, showsEditing, showsProfit, showsProtection, showsUpsells,
+  type DemoFeatures, type ProfitStyle,
+} from "@/lib/demoMode";
 import { ThankYouPage } from "./ThankYouPage";
 import { COMPLEMENT_STORES, pickOffers } from "@/lib/upsell/engine";
 import type { CheckoutBranding, ExpressWallet } from "@/lib/clone/checkoutBranding";
@@ -31,6 +34,8 @@ export function CheckoutFlow() {
   const [catalogReady, setCatalogReady] = useState(false);
   const [stage, setStage] = useState<Stage>("checkout");
   const [accepted, setAccepted] = useState<Line[]>([]);
+  // what the checkout itself added to the order (shipping protection)
+  const [extras, setExtras] = useState<Line[]>([]);
   // order editing, upsells or both: picked on the start screen
   const [mode, setMode] = useState<DemoFeatures>(["edit", "upsell"]);
   const [profitStyle, setProfitStyle] = useState<ProfitStyle>("embedded");
@@ -66,7 +71,9 @@ export function CheckoutFlow() {
   // offers come from the catalog; without any, payment goes straight to the confirmation
   // the upsell engine's two picks for this cart (src/lib/upsell/engine.ts)
   const complements = COMPLEMENT_STORES.has((brand.host ?? "").replace(/^www\./, ""));
-  const picks = useMemo(() => pickOffers(cart, catalog, { complements }), [cart, catalog, complements]);
+  // the offers follow the products, not shipping protection (the captured checkout puts it in the cart)
+  const goods = useMemo(() => cart.filter((l) => !isProtection(l)), [cart]);
+  const picks = useMemo(() => pickOffers(goods, catalog, { complements }), [goods, catalog, complements]);
   const offers = useMemo(() => [picks.first, picks.last].flatMap((r) => (r ? [r.product] : [])), [picks]);
   useEffect(() => {
     if (!catalogReady || !cart.length) return;
@@ -157,7 +164,7 @@ export function CheckoutFlow() {
     page = (
       <ThankYouPage
         brand={styled}
-        initialLines={[...cart, ...accepted]}
+        initialLines={[...cart, ...extras, ...accepted]}
         catalog={catalog}
         orderNo={orderNo}
         accent={accent}
@@ -170,7 +177,15 @@ export function CheckoutFlow() {
     );
   } else {
     page = (
-      <Checkout brand={styled} lines={cart} currency={currency} shipping={shipping} designPending={design === undefined} onPaid={() => setStage("processing")} />
+      <Checkout
+        brand={styled}
+        lines={cart}
+        currency={currency}
+        shipping={shipping}
+        designPending={design === undefined}
+        protection={showsProtection(mode)}
+        onPaid={(added) => { setExtras(added); setStage("processing"); }}
+      />
     );
   }
 
@@ -178,13 +193,22 @@ export function CheckoutFlow() {
 }
 
 function Checkout({
-  brand, lines, currency, shipping, designPending, onPaid,
-}: { brand: Brand; lines: Line[]; currency: string; shipping: number; designPending: boolean; onPaid: () => void }) {
+  brand, lines: cartLines, currency, shipping, designPending, protection, onPaid,
+}: {
+  brand: Brand; lines: Line[]; currency: string; shipping: number; designPending: boolean; protection: boolean; onPaid: (added: Line[]) => void;
+}) {
   const co = brand.checkout;
   const [paying, setPaying] = useState<"card" | ExpressWallet | null>(null);
   const [beat, setBeat] = useState(false); // a beat of skeleton, as a real checkout loads
   const ready = beat && !designPending;
   const fmt = (n: number) => money(n, currency);
+  // shipping protection, switched on: a line of its own in the order
+  const [protect, setProtect] = useState(false);
+  const fee = protectionFee(cartLines.reduce((s, l) => s + l.price * l.qty, 0));
+  const added: Line[] = protection && protect
+    ? [{ id: PROTECTION_ID, title: "Shipping protection", variant: "", price: fee, qty: 1, image: PROTECTION_ICON }]
+    : [];
+  const lines = [...cartLines, ...added];
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0) + shipping;
 
   useEffect(() => {
@@ -197,7 +221,7 @@ function Checkout({
   const startPay = (how: "card" | ExpressWallet) => {
     if (paying) return;
     setPaying(how);
-    window.setTimeout(onPaid, how === "card" ? 1800 : 1500);
+    window.setTimeout(() => onPaid(added), how === "card" ? 1800 : 1500);
   };
 
   const summary = <OrderSummary lines={lines} currency={currency} shipping={shipping} discountBox />;
@@ -252,6 +276,8 @@ function Checkout({
           <span className="cp-bold">{fmt(shipping)}</span>
         </div>
       </Section>
+
+      {protection && <ShippingProtection fee={fmt(fee)} on={protect} onToggle={() => setProtect((v) => !v)} />}
 
       <Section title="Payment" hint="All transactions are secure and encrypted.">
         <div className="overflow-hidden border" style={{ borderColor: "var(--co-accent)", borderRadius: "var(--co-r-ctl)" }}>
@@ -341,6 +367,50 @@ function WalletButton({ wallet, single, busy, onClick }: { wallet: ExpressWallet
     >
       {busy ? <Loader2 className={`size-5 animate-spin ${wallet === "paypal" ? "text-[#003087]" : "text-white"}`} /> : look.label}
     </button>
+  );
+}
+
+// shipping protection's badge: a blue tile, a shield, a parcel (the same one
+// public/checkout-snapshot.js puts on the captured checkout)
+const PROTECTION_ICON =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 58'><rect width='58' height='58' rx='10' fill='#2f55e4'/>" +
+      "<path d='M29 11l15 5.5v10.5c0 10-6.4 17.4-15 20-8.6-2.6-15-10-15-20V16.5z' fill='#dbe8ff' stroke='#fff' stroke-width='2.5' stroke-linejoin='round'/>" +
+      "<path d='M29 21.5l7.5 4v8.5L29 38l-7.5-4v-8.5z' fill='#4f8df7'/><path d='M21.5 25.5L29 29.5l7.5-4M29 29.5V38' fill='none' stroke='#2f55e4' stroke-width='1.4' stroke-linejoin='round'/></svg>"
+  );
+
+/** Shipping protection, as protection apps offer it on the checkout: badge, price, what it covers, a switch. */
+function ShippingProtection({ fee, on, onToggle }: { fee: string; on: boolean; onToggle: () => void }) {
+  return (
+    <section className="mb-[34px]">
+      <div className="flex items-center gap-4 rounded-[14px] border border-[#dedede] bg-white px-[22px] py-5">
+        {/* eslint-disable-next-line @next/next/no-img-element -- an inline SVG badge */}
+        <img src={PROTECTION_ICON} alt="" className="size-[58px] shrink-0 rounded-[10px]" />
+        <div className="min-w-0 flex-1 text-[15px] leading-[1.4]">
+          <p className="cp-bold">Shipping protection ({fee})</p>
+          <p className="mt-0.5">Add protection for this order against loss, theft or damage during delivery.</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={`Shipping protection, ${fee}`}
+          onClick={onToggle}
+          className="relative h-9 w-[60px] shrink-0 rounded-full border transition-colors duration-200"
+          style={on ? { background: "var(--co-button)", borderColor: "var(--co-button)" } : { background: "#fff", borderColor: "#dedede" }}
+        >
+          <span
+            className="absolute left-1.5 top-1/2 size-5 rounded-full transition-transform duration-200"
+            style={{ background: on ? "var(--co-button-text)" : "#6b6b6b", transform: `translate(${on ? 26 : 0}px, -50%)` }}
+          />
+        </button>
+      </div>
+      <p className="mt-3.5 text-[14px] leading-normal text-[#707070]">
+        By adding parcel protection you agree that you have read and accept the{" "}
+        <span className="underline underline-offset-2" style={{ color: "var(--co-accent)" }}>terms and conditions</span>.
+      </p>
+    </section>
   );
 }
 

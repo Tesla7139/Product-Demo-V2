@@ -13,6 +13,7 @@ const FEATURES: { feature: DemoFeature; label: string }[] = [
   { feature: "edit", label: "Order editing" },
   { feature: "upsell", label: "Upsells" },
   { feature: "profit", label: "ClickPost Profit" },
+  { feature: "protect", label: "Shipping protection" },
 ];
 
 // store URL -> path slug (its domain), e.g. "https://www.gullylabs.com/x" -> "gullylabs.com"
@@ -26,7 +27,7 @@ export function Hero() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
   // what the demo shows after payment; both by default
-  const [features, setFeatures] = useState<DemoFeatures>(["edit", "upsell"]);
+  const [features, setFeatures] = useState<DemoFeatures>(["edit", "upsell", "protect"]);
   // how ClickPost Profit's offer shows: in the thank-you page (default) or over it
   const [profitStyle, setProfitStyle] = useState<ProfitStyle>("embedded");
   // a switch flips its feature; the last one left on stays on (the demo needs something to show)
