@@ -730,6 +730,62 @@
     if (label) label.style.visibility = input.value ? "hidden" : "";
   }, true);
 
+  /* ------------------- other shipping protections, out ------------------- */
+  // The only shipping protection on the page is ClickPost's (added further down).
+  // Whatever the store runs (Route, Navidium, Corso, ShipAid, Seel, XCover,
+  // Redo, Extend, its own "Package protection" product…) goes: its box in the
+  // checkout, its line in the cart, its row in the costs.
+  var otherProtectionHidden = false;
+  (function noOtherProtection() {
+    var PHRASE = /\b(shipping|package|parcel|order|delivery|shipment|green shipping)\s+(protection|insurance|guarantee|protect)\b|\bworry[- ]free (purchase|delivery|shopping)\b|\bprotect (my|your) (order|package|parcel|shipment)\b|\bpackage protect\b/i;
+    // boxes that never say "shipping": "Add Protection", "coverage from theft, loss, or damage"
+    var PHRASE2 = /^\s*(add|get|remove) (protection|coverage|insurance)\s*$|\b(theft|loss|damage)s?\s*(,|\/|or|and)\s*(theft|loss|damage)\b|\b(coverage|covered|protection|protected) (from|for|against) (theft|loss|damage|lost|stolen|damaged)|\byour (order|package|shipment) is (protected|covered|insured)\b/i;
+    var BRAND = /\b(route|navidium|corso|shipaid|ship ?insure|insureship|seel|xcover|onward|redo|extend|mulberry|clyde|shipsurance|protecta)\b/i;
+    var GUARD = /protect|insur|guarantee|worry[- ]free/i;
+    var ours = ".cp-pr, .cp-up, .cp-up-own, .cp-sp, .cp-gp, .cp-pp";
+    var isProtection = function (t) { return PHRASE.test(t) || PHRASE2.test(t) || (BRAND.test(t) && GUARD.test(t)); };
+    // a box holding a section heading, a typed field or the pay button is
+    // more than the protection widget
+    var tooBig = function (el) {
+      if (/^(MAIN|FORM|BODY|HTML|ASIDE)$/.test(el.tagName)) return true;
+      if (el.querySelector("[role=table], #express-checkout-wallets-wrapper, .cp-wallet, button[type=submit]")) return true;
+      if (Array.prototype.some.call(el.querySelectorAll("input, select, textarea"), function (i) {
+        return !/^(checkbox|radio|hidden)$/i.test(i.type || "");
+      })) return true;
+      if (Array.prototype.some.call(el.querySelectorAll("h1, h2, h3"), function (h) {
+        var t = h.textContent.trim();
+        return !isProtection(t) && /^(contact|delivery|shipping|ship to|payment|billing|order summary|remember me|express checkout)/i.test(t);
+      })) return true;
+      return (el.textContent || "").trim().length > 500;
+    };
+    var hide = function (el) { el.style.setProperty("display", "none", "important"); el.setAttribute("data-cp-hidden", "protection"); };
+    var walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var p = n.parentElement;
+        if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || p.closest(ours + ", [data-cp-hidden]")) return NodeFilter.FILTER_REJECT;
+        return isProtection(n.nodeValue || "") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    var hits = [];
+    for (var n = walk.nextNode(); n; n = walk.nextNode()) hits.push(n.parentElement);
+    hits.forEach(function (el) {
+      if (el.closest("[data-cp-hidden]")) return;
+      // a line in the cart, or a row in the costs: the row goes
+      var row = el.closest("aside [role=row], aside tr");
+      if (row) {
+        var head = row.querySelector("[role=rowheader]");
+        if (!head || !/^(subtotal|total)$/i.test(head.textContent.trim())) { hide(row); otherProtectionHidden = true; }
+        return;
+      }
+      // a widget: up to its own box, short of anything else on the page
+      var box = el;
+      while (box.parentElement && !tooBig(box.parentElement)) box = box.parentElement;
+      if (tooBig(box)) return;
+      hide(box);
+      if (box.closest("aside")) otherProtectionHidden = true;
+    });
+  })();
+
   /* --------------------------- checkout upsell --------------------------- */
   // The store's checkout add-ons (src/lib/upsell/checkoutDeals.ts) in a box like
   // its own under the total: ticking one puts it in the order — a row in the
@@ -931,7 +987,9 @@
     }
 
     // a cart row for an add-on: the store's own row, re-dressed
-    var model = table.querySelector("[role=rowgroup]:last-child [role=row]") || table.querySelector("[role=row]:last-child");
+    // (not a store protection line hidden above)
+    var model = Array.prototype.filter.call(table.querySelectorAll("[role=rowgroup]:last-child [role=row]"), function (r) { return !r.hasAttribute("data-cp-hidden"); })[0] ||
+      table.querySelector("[role=row]:last-child");
     function rowFor(it) {
       var row = model.cloneNode(true);
       row.setAttribute("data-cp-addon", it.id);
@@ -1018,6 +1076,8 @@
       }));
       write("cp-cart", { items: items });
     }
+    // a store protection line came out of the cart: the totals without it
+    if (otherProtectionHidden) totals();
 
     function onPick(e) {
       var more = e.target.closest(".cp-up-more");
